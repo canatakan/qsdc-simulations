@@ -27,7 +27,7 @@ a { color: var(--accent); }
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
 }
 
@@ -39,7 +39,7 @@ a { color: var(--accent); }
 
 .cards article { padding: 14px 16px; }
 .cards h3 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
-.cards p { margin: 4px 0 0; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cards p { margin: 4px 0 0; font-size: 19px; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cards small { color: var(--muted); font-size: 13px; }
 
 img {
@@ -54,14 +54,13 @@ th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: le
 thead th { color: var(--muted); font-size: 13px; white-space: nowrap; }
 tbody tr:last-child > * { border-bottom: 0; }
 th.number, td.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.links { margin-top: 16px; }
 
 .switch { position: absolute; opacity: 0; }
 .switch + label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
+  margin: 4px 0 10px;
   color: var(--muted);
   font-size: 14px;
   cursor: pointer;
@@ -111,3 +110,35 @@ summary { cursor: pointer; padding: 6px 0; }
 .confusion th.symbol { padding: 0 8px; color: var(--muted); font-weight: 600; }
 .confusion th.axis { padding: 4px; color: var(--muted); font-weight: 600; }
 .confusion th.vertical { writing-mode: vertical-rl; transform: rotate(180deg); }
+
+.meta { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+header .meta { margin-bottom: 8px; }
+summary h2 { display: inline; }
+h3 { margin: 16px 0 6px; font-size: 15px; }
+
+.plots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.plot {
+  min-width: 0;
+  padding: 12px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.plot img { margin: 0; border: 0; border-radius: 0; }
+.plot details { margin: 8px 0 0; font-size: 14px; }
+.plot .table { margin-top: 6px; }
+.plot tbody th { font-weight: 500; }
+h4 { margin: 10px 0 4px; font-size: 14px; }
+[hidden] { display: none !important; }
+
+
+.interval { color: var(--muted); font-size: 0.9em; }
+tr.groups th { border-bottom: 0; padding-bottom: 0; }
+th.group { text-align: center; color: var(--ink); }
+th.group, th.first, td.first { border-left: 1px solid var(--line); }
+tbody tr:hover > * { background: var(--bg); }
+@media (max-width: 860px) { .plots { grid-template-columns: minmax(0, 1fr); } }

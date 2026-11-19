@@ -16,6 +16,8 @@ class Suite(ABC):
     noises: dict[str, Config]
     studies: Path
     output_root: Path
+    channel_use: str = "state"
+    symbol: str = "symbol"
 
     @abstractmethod
     def simulate(self, config: Config, payload: str) -> Transmission: ...

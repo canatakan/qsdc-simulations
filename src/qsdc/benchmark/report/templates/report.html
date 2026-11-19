@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>{{ title }}</h1>
+    <p class="meta">{{ payload_bits }} payload bits per case</p>
+  </header>
+
+  <section class="cards">
+    <article><h3>Cases × repetitions</h3><p>{{ summary.runs }} × {{ summary.repetitions }}</p></article>
+    {% for card in cards %}
+    <article>
+      <h3>{{ card.name }}</h3><p>{{ card.value }}</p>
+      {% if summary.runs > 1 %}<small>lowest – highest case</small>{% endif %}
+    </article>
+    {% endfor %}
+    <article>
+      <h3>Simulation time</h3><p>{{ seconds }}</p>
+      <small>{{ per_repetition }} per repetition</small>
+    </article>
+  </section>
+
+  <section>
+    <h2>Results</h2>
+    {% if summary.repetitions > 1 %}
+    <p class="meta">Error bars and ± values show the 95% confidence interval of the mean over {{ summary.repetitions }} repetitions.</p>
+    {% endif %}
+    <div class="plots">
+      {% for quantity in quantities %}
+      <article class="plot">
+        <a href="plots/{{ quantity.plot }}"><img src="plots/{{ quantity.plot }}" alt="{{ quantity.name }}: {{ title }}"></a>
+        <details>
+          <summary>Values</summary>
+          {% for table in quantity.tables %}
+          {% if table.title %}<h4>{{ table.title }}</h4>{% endif %}
+          <div class="table">
+            <table>
+              <thead>
+                <tr><th>{{ table.corner }}</th>{% for column in table.columns %}<th class="number">{{ column }}</th>{% endfor %}</tr>
+              </thead>
+              <tbody>
+                {% for row in table.rows %}
+                <tr>
+                  <th>{{ row.label or quantity.name }}</th>
+                  {% for cell in row.cells %}<td class="number">{{ cell.value }}{% if cell.interval %} <span class="interval">± {{ cell.interval }}</span>{% endif %}</td>{% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% endfor %}
+        </details>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <h2>Shared parameters</h2>
+    <div class="table">
+      <table>
+        <tbody>
+          {% for name, value in shared.items() %}
+          <tr><th>{{ name }}</th><td>{{ value }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Full results</h2>
+    <details>
+      <summary>Cases</summary>
+      {% if summary.repetitions > 1 %}
+      <input type="checkbox" id="intervals" class="switch">
+      <label for="intervals">Show confidence intervals</label>
+      {% endif %}
+      <div class="table">
+        <table>
+          <thead>
+            <tr class="groups">
+              <th colspan="{{ 3 if show_series else 2 }}"></th>
+              {% for group, span in groups.items() %}<th class="group" colspan="{{ span }}">{{ group }}</th>{% endfor %}
+            </tr>
+            <tr>
+              <th class="number">#</th><th>Condition</th>{% if show_series %}<th>Baseline</th>{% endif %}
+              {% for header in headers %}<th class="number{{ ' first' if header.first }}">{{ header.name }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in table %}
+            <tr>
+              <td class="number">{{ row.id }}</td><td>{{ row.condition }}</td>{% if show_series %}<td>{{ row.series }}</td>{% endif %}
+              {% for cell in row.cells %}<td class="number{{ ' first' if headers[loop.index0].first }}">{{ cell.value }}{% if cell.interval %} <span class="interval">± {{ cell.interval }}</span>{% endif %}</td>{% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+
+  <section>
+    <h2>Sent vs. decoded {{ symbol }}s</h2>
+    {% for matrix in matrices %}
+    <details>
+      <summary>#{{ matrix.id }} {{ matrix.condition }}{% if show_series %} · {{ matrix.series }}{% endif %}: {{ matrix.correct }} decoded correctly, {{ matrix.information }} bits per {{ symbol }}</summary>
+      <div class="matrix">
+        <table class="confusion">
+          <thead>
+            <tr><th colspan="2"></th><th class="axis" colspan="{{ matrix.labels|length }}">Decoded by Bob</th></tr>
+            <tr><th colspan="2"></th>{% for label in matrix.labels %}<th class="symbol">{{ label }}</th>{% endfor %}</tr>
+          </thead>
+          <tbody>
+            {% for row in matrix.rows %}
+            {% set sent = loop.index0 %}
+            <tr>
+              {% if loop.first %}<th class="axis vertical" rowspan="{{ matrix.rows|length }}">Sent by Alice</th>{% endif %}
+              <th class="symbol">{{ row.label }}</th>
+              {% for cell in row.cells %}
+              {% if cell.count %}
+              <td class="{{ 'diagonal' if loop.index0 == sent }}{{ ' dark' if cell.share > 0.5 }}" style="--share: {{ '%.3f'|format(cell.share) }}" title="{{ '%.1f'|format(100 * cell.share) }}% of sent {{ row.label }} decoded as {{ matrix.labels[loop.index0] }}">{{ cell.count }}</td>
+              {% else %}
+              <td class="empty{{ ' diagonal' if loop.index0 == sent }}"></td>
+              {% endif %}
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+</main>
+</body>
+</html>

@@ -47,6 +47,10 @@ class Case:
 LAYOUTS = ("comparison", "sweep", "heatmap")
 
 
+def study_title(name: str) -> str:
+    return name.replace("_", " ").capitalize().replace("Ldpc", "LDPC")
+
+
 @dataclass(frozen=True)
 class Benchmark:
     suite: Suite
@@ -60,7 +64,7 @@ class Benchmark:
 
     @property
     def title(self) -> str:
-        return self.name.replace("_", " ").capitalize().replace("Ldpc", "LDPC")
+        return study_title(self.name)
 
 
 @dataclass(frozen=True)

@@ -19,6 +19,8 @@ class CaoSuite(Suite):
     noises = NOISES
     studies = Path(__file__).with_name("studies.yaml")
     output_root = Path(__file__).parents[2] / "results" / "cao"
+    channel_use = "pair"
+    symbol = "box"
 
     def simulate(self, config: SimulatorConfig, payload: str) -> Transmission:
         return Simulator(config).transmit(payload)
