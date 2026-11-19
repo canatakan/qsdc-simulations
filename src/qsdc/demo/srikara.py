@@ -29,7 +29,7 @@ from math import pi, sqrt
 
 from strawberryfields import Engine, Program, ops
 
-from qsdc.common.coding.bits import bits_to_bytes, bytes_to_bits, hamming_distance
+from qsdc.common.coding.bits import bytes_to_bits, hamming_distance
 from qsdc.common.coding.error_correction import (
     secded_decode,
     secded_encode,
@@ -37,7 +37,7 @@ from qsdc.common.coding.error_correction import (
 )
 from qsdc.common.config.noise import Detector
 from qsdc.common.quadrature import Quadrature
-from qsdc.common.transmission import SecurityTest, Transmission
+from qsdc.common.transmission import Transmission
 from qsdc.protocols.srikara.config import NOISES, PRESETS, SimulatorConfig
 from qsdc.protocols.srikara.constants import (
     INTERVAL_CODES,
@@ -53,7 +53,18 @@ from qsdc.protocols.srikara.simulator.checks import Check
 from qsdc.protocols.srikara.simulator.messages import Message
 from qsdc.protocols.srikara.simulator.protocol import Attempt, Run, Simulator
 
-from .console import header, interval, step, table
+from .console import (
+    Sends,
+    given,
+    group_by_block,
+    header,
+    interval,
+    most_eventful,
+    show_recovered,
+    show_test,
+    step,
+    table,
+)
 
 
 def main() -> None:
@@ -80,10 +91,10 @@ def main() -> None:
     if not args.message:
         parser.error("the message must not be empty")
 
-    update = {"noise": NOISES[args.noise]}
-    for field in ("backend", "random_source", "seed"):
-        if getattr(args, field) is not None:
-            update[field] = getattr(args, field)
+    update = {
+        "noise": NOISES[args.noise],
+        **given(args, ("backend", "random_source", "seed")),
+    }
     config = PRESETS[args.simulator].model_copy(update=update)
 
     payload = bytes_to_bits(args.message.encode())
@@ -97,7 +108,9 @@ def main() -> None:
     )
     show_sends(blocks)
 
-    number = args.block if args.block is not None else most_eventful(blocks)
+    number = args.block
+    if number is None:
+        number = most_eventful(blocks, wrong_symbols)
     trace = args.trace and config.backend != "analytic"
     for attempt, run in blocks[number]:
         show_run(attempt, run, number, config, trace)
@@ -105,21 +118,8 @@ def main() -> None:
     show_result(args.message, payload, transmission)
 
 
-def group_by_block(transmission: Transmission) -> list[list[tuple[Attempt, Run]]]:
-    blocks: dict[int, list[tuple[Attempt, Run]]] = {}
-    for attempt in transmission.attempts:
-        for run in attempt.runs:
-            blocks.setdefault(run.block.offset, []).append((attempt, run))
-
-    return list(blocks.values())
-
-
-def most_eventful(blocks: list[list[tuple[Attempt, Run]]]) -> int:
-    def score(sends: list[tuple[Attempt, Run]]) -> tuple[int, int]:
-        _, run = sends[-1]
-        return len(sends), sum(not m.correct for m in run.messages)
-
-    return max(range(len(blocks)), key=lambda number: score(blocks[number]))
+def wrong_symbols(run: Run) -> int:
+    return sum(not message.correct for message in run.messages)
 
 
 def show_settings(config: SimulatorConfig, simulator: str, noise: str) -> None:
@@ -149,7 +149,7 @@ def show_settings(config: SimulatorConfig, simulator: str, noise: str) -> None:
     )
 
 
-def show_sends(blocks: list[list[tuple[Attempt, Run]]]) -> None:
+def show_sends(blocks: list[Sends]) -> None:
     header("Sends")
 
     rows = []
@@ -191,10 +191,25 @@ def outcome(attempt: Attempt, run: Run) -> str:
 def show_run(
     attempt: Attempt, run: Run, number: int, config: SimulatorConfig, trace: bool
 ) -> None:
-    route = attempt.route
-    code = INTERVAL_CODES[config.intervals]
     header(f"Block {number}, attempt {attempt.number + 1}")
 
+    show_states(attempt)
+    show_controls(attempt, config, trace)
+    if not attempt.security_tests[0].passed:
+        print(f"-> {outcome(attempt, run)}, Alice sends nothing back")
+        return
+
+    show_displacements(run, config)
+    show_decoys(attempt, config, trace)
+    show_decoding(attempt, run, config, trace)
+    if attempt.accepted:
+        show_code(run, config)
+
+    print(f"-> {outcome(attempt, run)}")
+
+
+def show_states(attempt: Attempt) -> None:
+    route = attempt.route
     roles = {
         **{i: "control" for i in route.control},
         **{i: "message" for i in route.message},
@@ -216,16 +231,19 @@ def show_run(
         ],
     )
 
+
+def show_controls(attempt: Attempt, config: SimulatorConfig, trace: bool) -> None:
     step("2. Alice checks the control modes after Bob reveals their s and alpha")
     show_checks(attempt.controls, config)
     if trace:
         for check in attempt.controls:
             trace_check(attempt.states[check.index], check, config, "control")
 
-    show_test("Control", attempt.security_tests[0])
-    if not attempt.security_tests[0].passed:
-        print(f"-> {outcome(attempt, run)}, Alice sends nothing back")
-        return
+    show_test("Control test", attempt.security_tests[0], "checks failed")
+
+
+def show_displacements(run: Run, config: SimulatorConfig) -> None:
+    code = INTERVAL_CODES[config.intervals]
 
     step("3. Alice displaces the message modes by m (1 + i), decoys stay unchanged")
     table(
@@ -241,29 +259,34 @@ def show_run(
         ],
     )
 
+
+def show_decoys(attempt: Attempt, config: SimulatorConfig, trace: bool) -> None:
     step("4. Bob checks the decoy modes after Alice reveals them")
     show_checks(attempt.decoys, config)
     if trace:
         for check in attempt.decoys:
             trace_check(attempt.states[check.index], check, config, "decoy")
 
-    show_test("Decoy", attempt.security_tests[1])
+    show_test("Decoy test", attempt.security_tests[1], "checks failed")
 
+
+def show_decoding(
+    attempt: Attempt, run: Run, config: SimulatorConfig, trace: bool
+) -> None:
     step(
         "5. Bob unsqueezes the message modes and decodes m = (x - baseline) / response"
     )
-    table(
-        ("j", "Delta", "Axis", "x", "Baseline", "Response", "m", "Bits", "Sent"),
-        [
+
+    rows = []
+    for m in run.messages:
+        state = attempt.states[m.index]
+        delta = AnalyticBackend.unsqueezed_displacement(
+            m.value * MESSAGE_DIRECTION, state.squeeze_r, state.theta
+        )
+        rows.append(
             (
                 m.index,
-                cplx(
-                    AnalyticBackend.unsqueezed_displacement(
-                        m.value * MESSAGE_DIRECTION,
-                        attempt.states[m.index].squeeze_r,
-                        attempt.states[m.index].theta,
-                    )
-                ),
+                cplx(delta),
                 m.axis.name,
                 f"{m.measured:+.4f}",
                 f"{m.baseline:+.4f}",
@@ -272,26 +295,14 @@ def show_run(
                 m.decoded_bits,
                 m.sent_bits,
             )
-            for m in run.messages
-        ],
+        )
+
+    table(
+        ("j", "Delta", "Axis", "x", "Baseline", "Response", "m", "Bits", "Sent"), rows
     )
     if trace:
         for message in run.messages:
             trace_message(attempt.states[message.index], message, config)
-
-    if attempt.accepted:
-        show_code(run, config)
-
-    print(f"-> {outcome(attempt, run)}")
-
-
-def show_test(name: str, test: SecurityTest) -> None:
-    print(
-        f"{name} test over all blocks of the attempt: {test.failed} of "
-        f"{test.checks} checks failed, rate {test.failure_rate:.3f} vs threshold "
-        f"{test.threshold:.3f} (honest {test.expected_failure_rate:.3f}) -> "
-        + ("passed" if test.passed else "failed")
-    )
 
 
 def show_checks(checks: tuple[Check, ...], config: SimulatorConfig) -> None:
@@ -471,17 +482,7 @@ def show_result(text: str, payload: str, transmission: Transmission) -> None:
     raw = sum(hamming_distance(m.sent_bits, m.decoded_bits) for m in messages)
     print(f"Symbol bit errors: {raw} / {3 * len(messages)}")
 
-    recovered = transmission.recovered_bits
-    if recovered is None:
-        missing = sum(a.decoded_bits is None for a in finals)
-        print(f"No message released: {missing} block(s) failed every send.")
-        return
-
-    received = bits_to_bytes(recovered).decode(errors="replace")
-    print(
-        f"Released bit errors: {hamming_distance(recovered, payload)} / {len(payload)}"
-    )
-    print(f"Recovered: {received!r} ({'exact' if received == text else 'corrupted'})")
+    show_recovered(text, payload, transmission)
 
 
 def cplx(value: complex) -> str:
