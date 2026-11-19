@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import inf
 
 from qsdc.common.coding.intervals import IntervalCode
 from qsdc.common.coding.ldpc import LdpcCode
@@ -75,21 +76,23 @@ class Receiver:
         response = self.backend.message_response(state, axis)
 
         # Without any signal reaching Bob, his best guess is m = 0.
-        decoded = (measured - baseline) / response if response else 0.0
+        if response:
+            decoded = (measured - baseline) / response
+            noise_variance = self.backend.readout_variance(expectation) / response**2
+        else:
+            decoded, noise_variance = 0.0, inf
 
         return Message(
-            state.index,
-            bits,
-            value,
-            axis,
-            measured,
-            baseline,
-            response,
-            decoded,
-            self.code.decode(decoded),
-            self.backend.readout_variance(expectation) / response**2
-            if response**2
-            else float("inf"),
+            index=state.index,
+            sent_bits=bits,
+            value=value,
+            axis=axis,
+            measured=measured,
+            baseline=baseline,
+            response=response,
+            decoded_value=decoded,
+            decoded_bits=self.code.decode(decoded),
+            noise_variance=noise_variance,
         )
 
     def axis(self, state: PreparedState, rng: RandomSource) -> Quadrature:
