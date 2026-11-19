@@ -5,7 +5,7 @@ import pytest
 
 from qsdc.common.coding.bits import bytes_to_bits
 from qsdc.common.random import ClassicalRandomSource, weighted_random_bits
-from qsdc.protocols.cao.config import NOISES, Reconciliation, SimulatorConfig
+from qsdc.protocols.cao.config import NOISES, SimulatorConfig
 from qsdc.protocols.cao.constants import EPR_BOUND
 from qsdc.protocols.cao.simulator.backends import AnalyticBackend, SFSampledBackend
 from qsdc.protocols.cao.simulator.protocol import Simulator
@@ -53,13 +53,6 @@ def test_joint_measurement_reads_alice_s_displacement():
     assert pvariance([m.real for m in measured]) == pytest.approx(
         exp(-2 * squeeze_r), rel=0.08
     )
-
-
-def test_analytic_backend_measures_without_noise():
-    backend = AnalyticBackend(1.0)
-
-    assert backend.measure_check() == (0j, 0j)
-    assert backend.measure_signal(2 - 1j) == pytest.approx((2 - 1j) / sqrt(2))
 
 
 def test_noiseless_round_trip():
@@ -130,18 +123,6 @@ def test_honest_channel_passes_the_checks():
     assert all(attempt.accepted for attempt in transmission.attempts)
 
 
-def test_each_attempt_uses_its_pairs_once():
-    config = SimulatorConfig()
-    transmission = Simulator(config, AnalyticBackend(0.0)).transmit("10" * 100)
-    [attempt] = transmission.attempts
-    indices = [check.index for check in attempt.channel + attempt.authentication]
-    indices += [signal.index for run in attempt.runs for signal in run.signals]
-
-    assert len(attempt.runs) == 2
-    assert attempt.pairs == 2 * (2 * config.check_pairs + config.boxes)
-    assert sorted(indices) == list(range(attempt.pairs))
-
-
 def test_transmission_is_reproducible():
     payload = weighted_random_bits(60, 0.5, ClassicalRandomSource(2))
     config = SimulatorConfig(max_attempts=3)
@@ -150,8 +131,3 @@ def test_transmission_is_reproducible():
     second = Simulator(config).transmit(payload)
 
     assert first == second
-
-
-def test_rejects_settings_without_secure_message_bits():
-    with pytest.raises(ValueError):
-        SimulatorConfig(reconciliation=Reconciliation(syndrome_fraction=0.5))

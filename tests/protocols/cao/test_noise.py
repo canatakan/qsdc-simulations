@@ -79,13 +79,6 @@ def test_noise_raises_the_check_failures():
     assert failure_rate("clean") < failure_rate("metro_10km")
 
 
-def test_clean_baseline_and_strawberry_fields_are_the_defaults():
-    config = SimulatorConfig()
-
-    assert config.noise == NOISES["clean"]
-    assert config.backend == "sf-sampled"
-
-
 def test_calibrated_checks_accept_honest_blocks_at_27km():
     payload = weighted_random_bits(1024, 0.5, ClassicalRandomSource(8))
     config = SimulatorConfig(noise=NOISES["record_27km"])

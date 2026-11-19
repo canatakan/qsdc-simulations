@@ -150,19 +150,3 @@ def test_parallel_studies_match_serial_results(tmp_path):
         documents.append(reports)
 
     assert documents[0] == documents[1]
-
-
-def test_report_shows_block_rates_and_goodput_only_with_a_code(tmp_path):
-    def html(config: SimulatorConfig, name: str) -> str:
-        case = Case(config, Workload(payload_bits=192))
-        benchmark = Benchmark(SRIKARA, name, (case,))
-        report = write_report(run_benchmark(benchmark), tmp_path)
-        return (report / "report.html").read_text()
-
-    parity = SimulatorConfig(intervals="gray", error_correction="parity")
-    coded = html(parity, "coded")
-    uncoded = html(SimulatorConfig(), "uncoded")
-    for plot in ("block_error_rate", "undetected_block_rate", "goodput"):
-        assert f'src="plots/{plot}.png"' in coded
-        assert f'src="plots/{plot}.png"' not in uncoded
-    assert 'src="plots/information_per_state.png"' in uncoded

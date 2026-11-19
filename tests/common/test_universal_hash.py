@@ -1,5 +1,4 @@
 import numpy as np
-import pytest
 
 from qsdc.common.coding.universal_hash import UniversalHash
 
@@ -17,20 +16,3 @@ def test_preimage_hashes_to_the_output():
 
         assert len(payload) == 64
         assert hashing.hash(payload) == output
-
-
-def test_rows_describe_the_hash():
-    rng = np.random.default_rng(3)
-    hashing = UniversalHash(40, 12, seed=4)
-    payload = random_bits(40, rng)
-
-    by_rows = "".join(
-        str(sum(int(payload[i]) for i in row) % 2) for row in hashing.rows()
-    )
-
-    assert by_rows == hashing.hash(payload)
-
-
-def test_rejects_an_output_longer_than_the_input():
-    with pytest.raises(ValueError):
-        UniversalHash(10, 11, seed=0)

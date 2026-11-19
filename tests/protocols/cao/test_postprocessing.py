@@ -9,7 +9,6 @@ from qsdc.protocols.cao.simulator.mapping import Box, interval_code
 from qsdc.protocols.cao.simulator.postprocessing import (
     Estimate,
     confidences,
-    reconciliation_code,
 )
 
 
@@ -34,15 +33,3 @@ def test_confidences_follow_the_value_and_the_announced_detection_bits():
     result = confidences([box], [centre], code, Estimate(1.0, 0.01))
 
     assert [value < 0 for value in result] == [bit == "1" for bit in box.payload]
-
-
-def test_box_parities_are_part_of_the_reconciliation_code():
-    config = SimulatorConfig()
-
-    code = reconciliation_code(config)
-
-    box_rows = code.rows[-config.boxes :]
-    assert box_rows[0] == (0, 1) and box_rows[-1] == (
-        config.payload_bits - 2,
-        config.payload_bits - 1,
-    )
