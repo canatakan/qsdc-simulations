@@ -31,6 +31,9 @@ class Suite(ABC):
     @abstractmethod
     def symbols(self, config: Config) -> tuple[str, ...]: ...
 
+    @abstractmethod
+    def block_bits(self, config: Config) -> int | None: ...
+
     @property
     def title(self) -> str:
         return self.name.capitalize()

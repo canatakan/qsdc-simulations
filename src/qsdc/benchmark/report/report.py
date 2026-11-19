@@ -11,7 +11,7 @@ from time import time_ns
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from ..benchmark import Benchmark, BenchmarkResult, Case, RunResult, Workload
-from ..metrics import RunMetrics
+from ..metrics import PER_STATE, RunMetrics
 from ..studies.catalog import Catalog
 from ..suite import Suite
 from .plots import write_plots
@@ -23,10 +23,10 @@ TABLE_RATES = (
     "raw_bit_error_rate",
     "erasure_rate",
     "delivered_fraction",
-    "delivered_bits_per_state",
+    "goodput",
     "information_per_state",
 )
-OVERVIEW_RATES = ("bit_error_rate", "delivered_fraction", "delivered_bits_per_state")
+OVERVIEW_RATES = ("bit_error_rate", "delivered_fraction", "goodput")
 
 OTHER = {"title": "Other"}
 _templates = Environment(
@@ -181,8 +181,8 @@ def _write(result: BenchmarkResult, directory: Path) -> None:
                 _cell(run.metrics.aborted_attempts),
                 *(
                     [
-                        _rate(run, "coding_rejection_rate"),
-                        _cell(run.metrics.uncorrectable),
+                        _rate(run, "rejected_block_rate"),
+                        _cell(run.metrics.rejected_blocks),
                     ]
                     if coded
                     else []
@@ -323,7 +323,7 @@ def _rate(run: RunResult, rate: str) -> dict[str, object]:
     if value is None:
         return _cell("—")
 
-    text = "{:.4f}" if rate.endswith("per_state") else "{:.2%}"
+    text = "{:.4f}" if rate in PER_STATE else "{:.2%}"
     interval = run.interval(rate)
     if math.isnan(interval):
         return _cell(text.format(value))
@@ -341,7 +341,7 @@ def _span(runs: tuple[RunResult, ...], rate: str) -> str:
         return "—"
 
     low, high = values[0], values[-1]
-    if rate.endswith("per_state"):
+    if rate in PER_STATE:
         return f"{low:.4f}" if low == high else f"{low:.3f} – {high:.3f}"
 
     return f"{low:.2%}" if low == high else f"{100 * low:.2f} – {high:.2%}"

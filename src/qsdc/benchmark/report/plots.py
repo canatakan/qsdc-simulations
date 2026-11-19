@@ -13,12 +13,13 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import PercentFormatter
 
 from ..benchmark import BenchmarkResult, RunResult
+from ..metrics import PER_STATE
 
 PLOTTED = {
     "bit_error_rate": "Bit error rate",
     "delivered_fraction": "Correct payload delivered",
-    "coding_rejection_rate": "Coding-rejected sends",
-    "delivered_bits_per_state": "Delivered bits / state",
+    "rejected_block_rate": "Rejected blocks",
+    "goodput": "Goodput / state",
     "information_per_state": "Raw-symbol MI / state",
     "check_failure_rate": "Failed checks",
 }
@@ -207,7 +208,7 @@ def _heatmaps(result: BenchmarkResult) -> list[Figure]:
             axis.set_title(PLOTTED[metric], fontweight="bold")
 
             colorbar = figure.colorbar(image, ax=axis, fraction=0.046, pad=0.04)
-            if not metric.endswith("per_state"):
+            if metric not in PER_STATE:
                 colorbar.formatter = PercentFormatter(1.0, decimals=1)
                 colorbar.update_ticks()
 
@@ -227,7 +228,7 @@ def _plotted(result: BenchmarkResult, runs: Sequence[RunResult]) -> dict[str, st
     return {
         metric: title
         for metric, title in PLOTTED.items()
-        if coded or metric != "coding_rejection_rate"
+        if coded or metric != "rejected_block_rate"
     }
 
 
@@ -235,7 +236,7 @@ def _style(axis: Axes, title: str, metric: str, value_axis: Axis) -> None:
     axis.set_title(title, fontweight="bold")
     axis.grid(alpha=0.3)
 
-    if not metric.endswith("per_state"):
+    if metric not in PER_STATE:
         value_axis.set_major_formatter(PercentFormatter(1.0))
 
 
@@ -243,7 +244,7 @@ def _format(metric: str, value: float) -> str:
     if np.isnan(value):
         return "—"
 
-    return f"{value:.3f}" if metric.endswith("per_state") else f"{value:.2%}"
+    return f"{value:.3f}" if metric in PER_STATE else f"{value:.2%}"
 
 
 def _limits(values: list[float]) -> tuple[float, float]:

@@ -182,16 +182,35 @@ squeezing. `benchmark <protocol> list` prints them; their definitions are in
 
 ### Metrics
 
+A block is what a code decodes on its own. An attempt sends every pending block
+and decodes them if both security tests pass. A decoded block is released right,
+released with a wrong bit (undetected) or rejected; a rejected block is sent
+again in the next attempt, and erased if none is left.
+
+Bits, for every scheme:
+
 | Metric | Definition |
 | --- | --- |
-| Bit error rate | Wrong bits / bits in released blocks |
-| Erasure rate | Bits in blocks never released / payload bits |
-| Delivered | Correct released bits / payload bits |
-| Delivered bits per state | Correct released bits / all prepared states |
-| Raw bit error rate | Wrong symbol bits before correction / symbol bits measured |
-| Raw-symbol MI per state | Mutual information between sent and decoded symbols per prepared state |
+| Raw bit error rate | Wrong symbol bits before decoding / symbol bits measured |
+| Bit error rate | Wrong payload bits / payload bits in released blocks |
+| Erasure rate | Payload bits in blocks never released / payload bits |
+| Delivered | Right payload bits in released blocks / payload bits |
+
+Blocks, with a code only:
+
+| Metric | Definition |
+| --- | --- |
+| Block error rate | Rejected and undetected blocks / decoded blocks |
+| Rejected blocks | Blocks the code withholds / decoded blocks |
+| Undetected blocks | Blocks released with a wrong bit / decoded blocks |
+| Goodput | Payload bits of blocks released without a wrong bit / prepared states |
+
+Channel and checks:
+
+| Metric | Definition |
+| --- | --- |
+| Information per state | Mutual information between sent and decoded symbols per prepared state |
 | Check failure rate | Failed checks / checks made |
-| Coding rejection rate | Sends that passed the checks but could not be decoded / all sends |
 | Aborted attempts | Attempts ended by a failed security test |
 
 Repetitions are pooled by adding their counts.

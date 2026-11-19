@@ -11,6 +11,8 @@ from qsdc.protocols.srikara.simulator.protocol import Simulator
 from ...metrics import RunMetrics, count_blocks, count_symbols
 from ...suite import Suite
 
+BLOCK_BITS = {"parity": 2, "secded": 12}
+
 
 class SrikaraSuite(Suite):
     name = "srikara"
@@ -32,7 +34,7 @@ class SrikaraSuite(Suite):
         symbols = [(m.sent_bits, m.decoded_bits) for m in messages]
 
         return RunMetrics(
-            **count_blocks(transmission),
+            **count_blocks(transmission, coded=self.block_bits(config) is not None),
             raw_bits=3 * len(messages),
             raw_error_bits=sum(
                 hamming_distance(sent, decoded) for sent, decoded in symbols
@@ -73,6 +75,12 @@ class SrikaraSuite(Suite):
 
     def symbols(self, config: SimulatorConfig) -> tuple[str, ...]:
         return INTERVAL_CODES[config.intervals].labels
+
+    def block_bits(self, config: SimulatorConfig) -> int | None:
+        if config.error_correction == "ldpc":
+            return config.ldpc.data_bits
+
+        return BLOCK_BITS.get(config.error_correction)
 
 
 SRIKARA = SrikaraSuite()

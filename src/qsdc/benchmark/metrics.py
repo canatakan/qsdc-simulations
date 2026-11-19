@@ -7,16 +7,20 @@ from math import isqrt, log2
 from qsdc.common.coding.bits import hamming_distance
 from qsdc.common.transmission import Transmission
 
-RATES = (
-    "bit_error_rate",
+BIT_RATES = (
     "raw_bit_error_rate",
+    "bit_error_rate",
     "erasure_rate",
     "delivered_fraction",
-    "delivered_bits_per_state",
-    "information_per_state",
-    "check_failure_rate",
-    "coding_rejection_rate",
 )
+BLOCK_RATES = (
+    "block_error_rate",
+    "rejected_block_rate",
+    "undetected_block_rate",
+    "goodput",
+)
+RATES = (*BIT_RATES, *BLOCK_RATES, "information_per_state", "check_failure_rate")
+PER_STATE = ("goodput", "information_per_state")
 
 
 @dataclass(frozen=True)
@@ -32,9 +36,12 @@ class RunMetrics:
     aborted_attempts: int
     checks: int
     failed_checks: int
-    uncorrectable: int
+    rejected_blocks: int
     seconds: float
     symbol_counts: tuple[int, ...]
+    decoded_blocks: int | None
+    undetected_blocks: int | None
+    intact_bits: int | None
 
     @property
     def delivered_bits(self) -> int:
@@ -50,6 +57,21 @@ class RunMetrics:
         return self.raw_error_bits / self.raw_bits if self.raw_bits else None
 
     @property
+    def block_error_rate(self) -> float | None:
+        if self.undetected_blocks is None:
+            return None
+
+        return self._per_decoded_block(self.rejected_blocks + self.undetected_blocks)
+
+    @property
+    def rejected_block_rate(self) -> float | None:
+        return self._per_decoded_block(self.rejected_blocks)
+
+    @property
+    def undetected_block_rate(self) -> float | None:
+        return self._per_decoded_block(self.undetected_blocks)
+
+    @property
     def erasure_rate(self) -> float:
         return self.erased_bits / self.payload_bits
 
@@ -58,8 +80,9 @@ class RunMetrics:
         return self.delivered_bits / self.payload_bits
 
     @property
-    def delivered_bits_per_state(self) -> float:
-        return self.delivered_bits / self.states
+    def goodput(self) -> float | None:
+        # Bits of a block released wrong do not count, even the right ones.
+        return None if self.intact_bits is None else self.intact_bits / self.states
 
     @property
     def alphabet(self) -> int:
@@ -92,12 +115,14 @@ class RunMetrics:
     def check_failure_rate(self) -> float:
         return self.failed_checks / self.checks
 
-    @property
-    def coding_rejection_rate(self) -> float:
-        return self.uncorrectable / (self.blocks + self.retries)
-
     def symbol_count(self, sent: int, decoded: int) -> int:
         return self.symbol_counts[self.alphabet * sent + decoded]
+
+    def _per_decoded_block(self, blocks: int | None) -> float | None:
+        if blocks is None or not self.decoded_blocks:
+            return None
+
+        return blocks / self.decoded_blocks
 
     def as_dict(self) -> dict[str, object]:
         rates = {rate: getattr(self, rate) for rate in RATES}
@@ -112,7 +137,7 @@ class RunMetrics:
     @classmethod
     def pool(cls, metrics: Sequence[RunMetrics]) -> RunMetrics:
         totals = {
-            field.name: sum(getattr(m, field.name) for m in metrics)
+            field.name: _total(getattr(m, field.name) for m in metrics)
             for field in fields(cls)
             if field.name != "symbol_counts"
         }
@@ -123,10 +148,16 @@ class RunMetrics:
         return cls(**totals, symbol_counts=counts)
 
 
-def count_blocks(transmission: Transmission) -> dict[str, int]:
+def count_blocks(transmission: Transmission, coded: bool) -> dict[str, int | None]:
     attempts = transmission.attempts
     finals = transmission.final_runs
     released = [run for run in finals if run.decoded_bits is not None]
+    decoded = [run for attempt in attempts if attempt.accepted for run in attempt.runs]
+    rejected = [run for run in decoded if run.decoded_bits is None]
+    undetected = [
+        run for run in decoded if run.decoded_bits not in (None, run.block.bits)
+    ]
+    intact = [run for run in released if run.decoded_bits == run.block.bits]
 
     return {
         "payload_bits": sum(len(run.block.bits) for run in finals),
@@ -137,12 +168,10 @@ def count_blocks(transmission: Transmission) -> dict[str, int]:
         "blocks": len(finals),
         "retries": len(transmission.runs) - len(finals),
         "aborted_attempts": sum(not a.accepted for a in attempts),
-        "uncorrectable": sum(
-            run.decoded_bits is None
-            for attempt in attempts
-            if attempt.accepted
-            for run in attempt.runs
-        ),
+        "rejected_blocks": len(rejected),
+        "decoded_blocks": len(decoded) if coded else None,
+        "undetected_blocks": len(undetected) if coded else None,
+        "intact_bits": sum(len(run.block.bits) for run in intact) if coded else None,
     }
 
 
@@ -154,3 +183,8 @@ def count_symbols(symbols: Iterable[tuple[str, str]], width: int) -> tuple[int, 
         counts[n * int(sent, 2) + int(decoded, 2)] += 1
 
     return tuple(counts)
+
+
+def _total(values: Iterable[float | None]) -> float | None:
+    values = list(values)
+    return None if None in values else sum(values)

@@ -23,7 +23,7 @@
       {% if summary.runs > 1 %}<small>lowest – highest case</small>{% endif %}
     </article>
     <article>
-      <h3>Delivered bits / pair</h3><p>{{ overview.delivered_bits_per_state }}</p>
+      <h3>Goodput / pair</h3><p>{{ overview.goodput }}</p>
       {% if summary.runs > 1 %}<small>lowest – highest case</small>{% endif %}
     </article>
     <article>
@@ -56,7 +56,7 @@
             <th class="number">Retries</th><th class="number">Failed checks</th>
             <th class="number">Aborted attempts</th>
             {% if coded %}
-            <th class="number">Coding-rejected sends</th><th class="number">Uncorrectable</th>
+            <th class="number">Rejected blocks</th><th class="number">Rejected</th>
             {% endif %}
             <th class="number">Time</th>
           </tr>

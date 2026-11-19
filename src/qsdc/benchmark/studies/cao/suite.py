@@ -36,7 +36,7 @@ class CaoSuite(Suite):
         symbols = [(signal.box.bits, signal.decoded_bits) for signal in signals]
 
         return RunMetrics(
-            **count_blocks(transmission),
+            **count_blocks(transmission, coded=True),
             raw_bits=sum(len(sent) for sent, _ in symbols),
             raw_error_bits=sum(
                 hamming_distance(sent, decoded) for sent, decoded in symbols
@@ -75,6 +75,9 @@ class CaoSuite(Suite):
 
     def symbols(self, config: SimulatorConfig) -> tuple[str, ...]:
         return interval_code(config).labels
+
+    def block_bits(self, config: SimulatorConfig) -> int:
+        return config.block_bits
 
 
 CAO = CaoSuite()
