@@ -113,7 +113,7 @@ def test_aligned_axis_reads_the_full_message_displacement():
             assert message.response >= max(abs(unit.real), abs(unit.imag))
 
 
-def test_theta_five_quarter_pi_gives_the_largest_message_response():
+def test_qp_response_peaks_at_diagonal_theta():
     backend, r = AnalyticBackend(), 0.576
     best = {}
     for theta_pi in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75):
