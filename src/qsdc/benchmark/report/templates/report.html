@@ -14,17 +14,13 @@
   </header>
 
   <section class="cards">
-    <article><h3>Cases × repetitions</h3><p>{{ summary.runs }} × {{ summary.repetitions }}</p></article>
     {% for card in cards %}
     <article>
-      <h3>{{ card.name }}</h3><p>{{ card.value }}</p>
-      {% if summary.runs > 1 %}<small>lowest – highest case</small>{% endif %}
+      <h3>{{ card.name }}</h3>
+      <p>{% if card.first %}<span class="from">{{ card.first }} →</span> {% endif %}{{ card.best }}</p>
+      <small>{{ card.cases }}</small>
     </article>
     {% endfor %}
-    <article>
-      <h3>Simulation time</h3><p>{{ seconds }}</p>
-      <small>{{ per_repetition }} per repetition</small>
-    </article>
   </section>
 
   <section>

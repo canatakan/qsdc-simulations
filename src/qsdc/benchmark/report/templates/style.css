@@ -41,6 +41,7 @@ a { color: var(--accent); }
 .cards h3 { margin: 0; color: var(--muted); font-size: 13px; font-weight: 600; }
 .cards p { margin: 4px 0 0; font-size: 19px; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cards small { color: var(--muted); font-size: 13px; }
+.cards .from { color: var(--muted); font-weight: 600; }
 
 img {
   display: block;

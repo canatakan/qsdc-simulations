@@ -45,10 +45,10 @@ COLUMNS = (
 )
 COUNTS = ("aborted_attempts", "blocks", "block_bits", "retries", "seconds")
 CARDS = (
-    ("Bit error rate", "bit_error_rate"),
-    ("Block error rate", "block_error_rate"),
-    ("Payload delivered", "delivered_fraction"),
-    ("Goodput (bits / {use})", "goodput"),
+    ("Bit error rate", "bit_error_rate", False),
+    ("Block error rate", "block_error_rate", False),
+    ("Payload delivered", "delivered_fraction", True),
+    ("Goodput (bits / {use})", "goodput", True),
 )
 OTHER = {"title": "Other"}
 _templates = Environment(
@@ -192,7 +192,6 @@ def _html(result: BenchmarkResult, summary: dict, plots: dict[str, str]) -> str:
     benchmark = result.benchmark
     suite = benchmark.suite
     runs = result.runs
-    seconds = summary["simulation_seconds"]
 
     columns = [
         (group, header.format(use=suite.channel_use), metric)
@@ -212,12 +211,10 @@ def _html(result: BenchmarkResult, summary: dict, plots: dict[str, str]) -> str:
         title=benchmark.title,
         summary=summary,
         payload_bits=benchmark.cases[0].workload.payload_bits,
-        seconds=duration(seconds),
-        per_repetition=duration(seconds / (summary["runs"] * summary["repetitions"])),
         cards=[
-            {"name": name.format(use=suite.channel_use), "value": _span(runs, rate)}
-            for name, rate in CARDS
-            if _measured(runs, rate)
+            {"name": name.format(use=suite.channel_use), **card}
+            for name, rate, higher in CARDS
+            if (card := _card(result, rate, higher))
         ],
         quantities=_quantities(result, plots),
         symbol=suite.symbol,
@@ -437,17 +434,39 @@ def _measured(runs: tuple[RunResult, ...], rate: str) -> bool:
     return any(getattr(run.metrics, rate) is not None for run in runs)
 
 
-def _span(runs: tuple[RunResult, ...], rate: str) -> str:
-    values = sorted(
-        value
-        for value in (getattr(run.metrics, rate) for run in runs)
-        if value is not None
-    )
-    low, high = values[0], values[-1]
-    if low == high:
-        return rate_text(rate, low, 4)
+def _card(result: BenchmarkResult, rate: str, higher: bool) -> dict[str, str]:
+    benchmark = result.benchmark
+    series = benchmark.cases[0].series
+    cases = [
+        (getattr(run.metrics, rate), label)
+        for run, label in zip(result.runs, run_labels(benchmark))
+        if run.case.series == series and getattr(run.metrics, rate) is not None
+    ]
+    if not cases:
+        return {}
 
-    return f"{rate_text(rate, low).rstrip('%')} – {rate_text(rate, high)}"
+    first = cases[0]
+    best = max(
+        enumerate(cases),
+        key=lambda item: (item[1][0] if higher else -item[1][0], item[0]),
+    )[1]
+    where = (
+        f", {series_name(series)}"
+        if any(case.series != series for case in benchmark.cases)
+        else ""
+    )
+    if best is first:
+        return {
+            "first": "",
+            "best": rate_text(rate, first[0], 4),
+            "cases": first[1] + where,
+        }
+
+    return {
+        "first": rate_text(rate, first[0], 4),
+        "best": rate_text(rate, best[0], 4),
+        "cases": f"{first[1]} → {best[1]}{where}",
+    }
 
 
 def _rows(benchmark: Benchmark) -> list[tuple[str, RunResult]]:
