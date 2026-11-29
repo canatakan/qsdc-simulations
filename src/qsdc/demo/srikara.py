@@ -7,7 +7,7 @@ modes.
 Simulator presets (presets.yaml):
     baseline    the paper's protocol
     best_qp     baseline + whichever of q and p responds more
-    aligned     baseline + measurement along Alice's displacement
+    aligned     baseline + measurement along the unsqueezed message displacement
     gray        aligned + Gray-labelled intervals
     optimized   gray + theta in 3pi/2 ± pi/4
     parity      optimized + one parity bit per symbol
