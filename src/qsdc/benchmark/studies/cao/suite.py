@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qsdc.common.coding.bits import hamming_distance
 from qsdc.common.transmission import Transmission
 from qsdc.protocols.cao.config import NOISES, PRESETS, SimulatorConfig
 from qsdc.protocols.cao.simulator.mapping import interval_code
 from qsdc.protocols.cao.simulator.protocol import Simulator
 
-from ...metrics import RunMetrics, count_blocks, count_symbols
+from ...metrics import RunMetrics, count_blocks, count_channel
 from ...suite import Suite
 
 
@@ -19,6 +18,8 @@ class CaoSuite(Suite):
     noises = NOISES
     studies = Path(__file__).with_name("studies.yaml")
     output_root = Path(__file__).parents[2] / "results" / "cao"
+    channel_use = "pair"
+    symbol = "box"
 
     def simulate(self, config: SimulatorConfig, payload: str) -> Transmission:
         return Simulator(config).transmit(payload)
@@ -27,27 +28,20 @@ class CaoSuite(Suite):
         self, config: SimulatorConfig, transmission: Transmission, seconds: float
     ) -> RunMetrics:
         attempts = transmission.attempts
-        signals = [signal for run in transmission.runs for signal in run.signals]
-        checks = [
-            check
-            for attempt in attempts
-            for check in attempt.channel + attempt.authentication
+        symbols = [
+            (signal.box.bits, signal.decoded_bits)
+            for run in transmission.runs
+            for signal in run.signals
         ]
-        symbols = [(signal.box.bits, signal.decoded_bits) for signal in signals]
+        checks = [
+            c for attempt in attempts for c in attempt.channel + attempt.authentication
+        ]
 
         return RunMetrics(
-            **count_blocks(transmission),
-            raw_bits=sum(len(sent) for sent, _ in symbols),
-            raw_error_bits=sum(
-                hamming_distance(sent, decoded) for sent, decoded in symbols
-            ),
+            **count_blocks(transmission, coded=True),
+            **count_channel(symbols, checks, config.box_bits + config.detection_bits),
             states=sum(attempt.pairs for attempt in attempts),
-            checks=len(checks),
-            failed_checks=sum(not check.passed for check in checks),
             seconds=seconds,
-            symbol_counts=count_symbols(
-                symbols, width=config.box_bits + config.detection_bits
-            ),
         )
 
     def parameters(self, config: SimulatorConfig) -> dict[str, str]:
@@ -75,6 +69,9 @@ class CaoSuite(Suite):
 
     def symbols(self, config: SimulatorConfig) -> tuple[str, ...]:
         return interval_code(config).labels
+
+    def block_bits(self, config: SimulatorConfig) -> int:
+        return config.block_bits
 
 
 CAO = CaoSuite()

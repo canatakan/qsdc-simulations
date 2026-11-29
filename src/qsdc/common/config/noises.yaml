@@ -23,7 +23,7 @@ metro_10km:
   detector: {efficiency: 0.8, electronic_variance: 0.1}
 
 # 27.27 km at 0.16 dB/km, as measured by Zhang et al., PRL 125, 010502 (2020).
-record_27km:
+metro_27km:
   fibre: {transmittance: 0.366, nbar: 0.00043}
   memory: {efficiency: 0.9}
   detector: {efficiency: 0.613, electronic_variance: 0.122}

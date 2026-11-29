@@ -1,249 +1,290 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from textwrap import fill
 
 import numpy as np
-from matplotlib import colormaps
+from matplotlib import rc_context
 from matplotlib.axes import Axes
 from matplotlib.axis import Axis
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch
-from matplotlib.ticker import PercentFormatter
+from matplotlib.ticker import MaxNLocator, PercentFormatter
 
 from ..benchmark import BenchmarkResult, RunResult
+from ..metrics import PER_STATE
+from .format import rate_text, series_name
 
-PLOTTED = {
-    "bit_error_rate": "Bit error rate",
-    "delivered_fraction": "Correct payload delivered",
-    "coding_rejection_rate": "Coding-rejected sends",
-    "delivered_bits_per_state": "Delivered bits / state",
-    "information_per_state": "Raw-symbol MI / state",
-    "check_failure_rate": "Failed checks",
+QUANTITIES = (
+    ("bit_error_rate", "Bit error rate"),
+    ("delivered_fraction", "Delivered"),
+    ("block_error_rate", "Block error rate"),
+    ("undetected_block_rate", "Undetected blocks"),
+    ("goodput", "Goodput (bits / {use})"),
+    ("information_per_state", "Information (bits / {use})"),
+    ("check_failure_rate", "Failed checks"),
+)
+WIDTH = 5.6
+STYLE = {
+    "font.size": 9.5,
+    "axes.titlesize": 10.5,
+    "axes.labelsize": 9.5,
+    "xtick.labelsize": 9,
+    "ytick.labelsize": 9,
+    "legend.fontsize": 9,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
 }
-HEATMAP_PANELS = 4
+LABEL_SIZE = 8
+LABEL_WIDTH = 16
+COLORS = (
+    "#0072b2",
+    "#e69f00",
+    "#009e73",
+    "#cc79a7",
+    "#d55e00",
+    "#56b4e9",
+    "#f0e442",
+    "#000000",
+)
 
 
 def write_plots(
-    result: BenchmarkResult, labels: list[str], directory: Path
-) -> list[str]:
+    result: BenchmarkResult, rows: list[str], directory: Path
+) -> dict[str, str]:
     layout = result.benchmark.layout
-    if layout == "heatmap":
-        figures = {
-            f"heatmap_{i}.png": figure
-            for i, figure in enumerate(_heatmaps(result), start=1)
-        }
-    elif layout == "sweep":
-        figures = {"sweep.png": _sweep(result)}
-    else:
-        figures = {"comparison.png": _comparison(result, labels)}
 
-    for name, figure in figures.items():
-        figure.savefig(directory / name, dpi=150, bbox_inches="tight")
+    plots = {}
+    use = result.benchmark.suite.channel_use
+    for metric, name in QUANTITIES:
+        measured = [
+            (row, run)
+            for row, run in zip(rows, result.runs)
+            if getattr(run.metrics, metric) is not None
+        ]
+        if not measured:
+            continue
 
-    return list(figures)
+        runs = [run for _, run in measured]
+        plots[metric] = f"{metric}.png"
+        title = name.format(use=use)
+        with rc_context(STYLE):
+            if layout == "heatmap":
+                figure = _heatmap(result, runs, metric, title)
+            elif layout == "sweep":
+                figure = _sweep(result, runs, metric, title)
+            else:
+                rows_measured = [row for row, _ in measured]
+                figure = _comparison(result, runs, rows_measured, metric, title)
 
-
-def _comparison(result: BenchmarkResult, labels: list[str]) -> Figure:
-    runs = result.runs
-    labels = [fill(label, 40) for label in labels]
-    series = list(dict.fromkeys(run.case.series for run in runs))
-    colors = [colormaps["tab10"](series.index(run.case.series) % 10) for run in runs]
-
-    plotted = _plotted(result, runs)
-    rows = (len(plotted) + 1) // 2
-    height = max(
-        3.0 * rows, 0.3 * rows * sum(label.count("\n") + 1 for label in labels)
-    )
-    figure = Figure(figsize=(15, height), layout="constrained")
-    axes = figure.subplots(rows, 2, sharey=True)
-    positions = np.arange(len(runs))
-
-    for axis, (metric, title) in zip(axes.flat, plotted.items()):
-        values = [run.value(metric) for run in runs]
-        errors = np.nan_to_num([run.interval(metric) for run in runs])
-        axis.barh(
-            positions,
-            values,
-            xerr=errors,
-            color=colors,
-            error_kw={"capsize": 3, "elinewidth": 1},
-        )
-
-        # A label sits inside its bar when the error bars are wide.
-        highest = np.nanmax([0.0, *(np.nan_to_num(values) + errors)])
-        right = max(0.01, 1.25 * highest)
-        wide = errors.max(initial=0.0) > 0.05 * right
-
-        for position, value, error in zip(positions, values, errors):
-            x = np.nan_to_num(value)
-            inside = wide and x - error > 0.3 * right
-            axis.annotate(
-                _format(metric, value),
-                (x - error, position) if inside else (x + error, position),
-                xytext=(-6, 0) if inside else (4, 0),
-                textcoords="offset points",
-                ha="right" if inside else "left",
-                va="center",
-                color="white" if inside else "black",
+            figure.savefig(
+                directory / plots[metric], dpi=200, bbox_inches="tight", pad_inches=0.02
             )
 
-        axis.set_yticks(positions, labels)
-        axis.set_xlim(0.0, right)
-        _style(axis, title, metric, axis.xaxis)
+    return plots
 
-    axes[0, 0].invert_yaxis()
-    for axis in axes.flat[len(plotted) :]:
-        axis.set_visible(False)
 
-    if len(series) > 1:
+@dataclass(frozen=True)
+class Bars:
+    groups: list[str]
+    positions: np.ndarray
+    height: float
+    baselines: list[int]
+
+    @classmethod
+    def arrange(cls, series: list[str], runs: list[RunResult], rows: list[str]) -> Bars:
+        baselines = [series.index(run.case.series) for run in runs]
+
+        if set(rows) == {""}:
+            groups = [run.case.series for run in runs]
+            positions = [float(groups.index(group)) for group in groups]
+            return cls(groups, np.array(positions), 0.8, baselines)
+
+        groups = list(dict.fromkeys(rows))
+        shown = [name for name in series if any(r.case.series == name for r in runs)]
+        height = 0.8 / len(shown)
+        positions = [
+            groups.index(row) + height * (shown.index(run.case.series) + 0.5) - 0.4
+            for row, run in zip(rows, runs)
+        ]
+        return cls(groups, np.array(positions), height, baselines)
+
+
+def _comparison(
+    result: BenchmarkResult,
+    runs: list[RunResult],
+    rows: list[str],
+    metric: str,
+    title: str,
+) -> Figure:
+    series = _series(result)
+    bars = Bars.arrange(series, runs, rows)
+    named = set(rows) != {""}
+    values = np.array([run.value(metric) for run in runs])
+    errors = np.nan_to_num([run.interval(metric) for run in runs])
+
+    labels = [fill(series_name(group), LABEL_WIDTH) for group in bars.groups]
+    counts = [rows.count(group) if named else 1 for group in bars.groups]
+    units = sum(
+        max(1.1 * (label.count("\n") + 1), count + 0.6)
+        for label, count in zip(labels, counts)
+    )
+    figure = Figure(figsize=(WIDTH, max(1.8, 0.17 * units + 0.9)), layout="constrained")
+    axis = figure.subplots()
+    axis.barh(
+        bars.positions,
+        values,
+        height=bars.height,
+        xerr=errors if errors.any() else None,
+        color=[_color(index) for index in bars.baselines],
+        error_kw={"capsize": 2.5, "elinewidth": 1, "ecolor": "#172033"},
+    )
+
+    right = max(0.01, 1.22 * np.nanmax(values + errors))
+    if metric not in PER_STATE:
+        right = min(right, 1.18)
+    for position, value, error in zip(bars.positions, values, errors):
+        axis.annotate(
+            rate_text(metric, value),
+            (value + error, position),
+            xytext=(4, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=LABEL_SIZE,
+        )
+
+    axis.set_yticks(range(len(labels)), labels)
+    axis.set_ylim(len(labels) - 0.5, -0.5)
+    axis.set_xlim(0.0, right)
+    _style(axis, title, metric, axis.xaxis)
+
+    shown = list(dict.fromkeys(series[index] for index in bars.baselines))
+    if len(shown) > 1 and set(bars.groups) != set(shown):
         figure.legend(
             handles=[
-                Patch(color=colormaps["tab10"](i % 10), label=name)
-                for i, name in enumerate(series)
+                Patch(color=_color(series.index(name)), label=series_name(name))
+                for name in shown
             ],
             loc="outside lower center",
-            ncols=len(series),
+            ncols=len(shown),
             frameon=False,
         )
 
-    figure.suptitle(result.benchmark.title, fontsize=16, fontweight="bold")
     return figure
 
 
-def _sweep(result: BenchmarkResult) -> Figure:
-    runs = result.runs
-    series = list(dict.fromkeys(run.case.series for run in runs))
+def _sweep(
+    result: BenchmarkResult, runs: list[RunResult], metric: str, title: str
+) -> Figure:
+    series = _series(result)
+    figure = Figure(figsize=(WIDTH, 3.5), layout="constrained")
+    axis = figure.subplots()
 
-    plotted = _plotted(result, runs)
-    rows = (len(plotted) + 1) // 2
-    figure = Figure(figsize=(12, 4 * rows), layout="constrained")
-    axes = figure.subplots(rows, 2)
-
-    for axis, (metric, title) in zip(axes.flat, plotted.items()):
-        for name in series:
-            points = sorted(
-                (*run.case.at, run.value(metric), run.interval(metric))
-                for run in runs
-                if run.case.series == name
-            )
-            x, y, error = (np.array(column) for column in zip(*points))
-            error = np.nan_to_num(error)
-
-            line = axis.plot(x, y, marker="o", linewidth=2.0, label=name)[0]
-            axis.fill_between(
-                x, y - error, y + error, color=line.get_color(), alpha=0.2, linewidth=0
-            )
-
-        axis.set_xlabel(result.benchmark.axes[0])
-        axis.set_xticks(sorted({run.case.at[0] for run in runs}))
-        axis.set_ylim(0.0, max(0.01, axis.get_ylim()[1]))
-        _style(axis, title, metric, axis.yaxis)
-        if len(series) > 1:
-            axis.legend(frameon=False)
-
-    for axis in axes.flat[len(plotted) :]:
-        axis.set_visible(False)
-
-    figure.suptitle(result.benchmark.title, fontsize=16, fontweight="bold")
-    return figure
-
-
-def _heatmaps(result: BenchmarkResult) -> list[Figure]:
-    runs = result.runs
-    limits = {
-        metric: _limits([run.value(metric) for run in runs]) for metric in PLOTTED
-    }
-
-    figures = []
-    for series in dict.fromkeys(run.case.series for run in runs):
-        selected = [run for run in runs if run.case.series == series]
-        cells = {run.case.at: run for run in selected}
-        xs, ys = sorted({x for x, _ in cells}), sorted({y for _, y in cells})
-
-        metrics = list(_plotted(result, selected))[:HEATMAP_PANELS]
-        rows = (len(metrics) + 1) // 2
-        figure = Figure(figsize=(12, 4.8 * rows), layout="constrained")
-        axes = figure.subplots(rows, 2, squeeze=False)
-
-        for axis, metric in zip(axes.flat, metrics):
-            matrix = np.array(
-                [
-                    [
-                        cells[x, y].value(metric) if (x, y) in cells else np.nan
-                        for x in xs
-                    ]
-                    for y in ys
-                ]
-            )
-            colormap = "viridis_r" if metric.endswith("_rate") else "viridis"
-            image = axis.imshow(
-                np.ma.masked_invalid(matrix),
-                origin="lower",
-                aspect="auto",
-                cmap=colormap,
-                vmin=limits[metric][0],
-                vmax=limits[metric][1],
-            )
-
-            for (row, column), value in np.ndenumerate(matrix):
-                red, green, blue, _ = image.cmap(image.norm(value))
-                dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
-                axis.text(
-                    column,
-                    row,
-                    _format(metric, value),
-                    ha="center",
-                    va="center",
-                    fontsize=9,
-                    color="white" if dark else "black",
-                )
-
-            axis.set_xticks(range(len(xs)), [f"{x:g}" for x in xs])
-            axis.set_yticks(range(len(ys)), [f"{y:g}" for y in ys])
-            axis.set_xlabel(result.benchmark.axes[0])
-            axis.set_ylabel(result.benchmark.axes[1])
-            axis.set_title(PLOTTED[metric], fontweight="bold")
-
-            colorbar = figure.colorbar(image, ax=axis, fraction=0.046, pad=0.04)
-            if not metric.endswith("per_state"):
-                colorbar.formatter = PercentFormatter(1.0, decimals=1)
-                colorbar.update_ticks()
-
-        figure.suptitle(
-            f"{result.benchmark.title} · {series}", fontsize=16, fontweight="bold"
+    for name in series:
+        points = sorted(
+            (*run.case.at, run.value(metric), run.interval(metric))
+            for run in runs
+            if run.case.series == name
         )
-        figures.append(figure)
+        if not points:
+            continue
 
-    return figures
+        x, y, error = (np.array(column) for column in zip(*points))
+        error = np.nan_to_num(error)
+        color = _color(series.index(name))
+        axis.plot(x, y, marker="o", linewidth=1.8, color=color, label=series_name(name))
+        axis.fill_between(x, y - error, y + error, color=color, alpha=0.2, linewidth=0)
+
+    axis.set_xlabel(result.benchmark.axes[0])
+    axis.set_xticks(sorted({run.case.at[0] for run in runs}))
+    axis.set_ylim(0.0, max(0.01, axis.get_ylim()[1]))
+    _style(axis, title, metric, axis.yaxis)
+    if len(series) > 1:
+        axis.legend(frameon=False)
+
+    return figure
 
 
-def _plotted(result: BenchmarkResult, runs: Sequence[RunResult]) -> dict[str, str]:
-    suite = result.benchmark.suite
-    coded = suite.name != "srikara" or any(
-        run.case.simulator.error_correction != "none" for run in runs
-    )
-    return {
-        metric: title
-        for metric, title in PLOTTED.items()
-        if coded or metric != "coding_rejection_rate"
-    }
+def _heatmap(
+    result: BenchmarkResult, runs: list[RunResult], metric: str, title: str
+) -> Figure:
+    series = [
+        name for name in _series(result) if any(r.case.series == name for r in runs)
+    ]
+    axes_names = result.benchmark.axes
+    low, high = _limits([run.value(metric) for run in runs])
+
+    figure = Figure(figsize=(WIDTH, 4.2 * len(series)), layout="constrained")
+    panels = figure.subplots(len(series), 1, squeeze=False)[:, 0]
+    for axis, name in zip(panels, series):
+        cells = {run.case.at: run for run in runs if run.case.series == name}
+        xs = sorted({x for x, _ in cells})
+        ys = sorted({y for _, y in cells})
+        matrix = np.array(
+            [
+                [cells[x, y].value(metric) if (x, y) in cells else np.nan for x in xs]
+                for y in ys
+            ]
+        )
+        image = axis.imshow(
+            np.ma.masked_invalid(matrix),
+            origin="lower",
+            aspect="auto",
+            cmap="viridis_r" if metric.endswith("_rate") else "viridis",
+            vmin=low,
+            vmax=high,
+        )
+
+        for (row, column), value in np.ndenumerate(matrix):
+            red, green, blue, _ = image.cmap(image.norm(value))
+            dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.5
+            axis.text(
+                column,
+                row,
+                rate_text(metric, value),
+                ha="center",
+                va="center",
+                fontsize=LABEL_SIZE,
+                color="white" if dark else "black",
+            )
+
+        axis.set_xticks(range(len(xs)), [f"{x:g}" for x in xs])
+        axis.set_yticks(range(len(ys)), [f"{y:g}" for y in ys])
+        axis.set_xlabel(axes_names[0])
+        axis.set_ylabel(axes_names[1])
+        axis.set_title(series_name(name) if len(series) > 1 else title)
+
+        colorbar = figure.colorbar(image, ax=axis, fraction=0.046, pad=0.03)
+        if metric not in PER_STATE:
+            colorbar.formatter = PercentFormatter(1.0, decimals=1)
+            colorbar.update_ticks()
+
+    if len(series) > 1:
+        figure.suptitle(title)
+
+    return figure
+
+
+def _series(result: BenchmarkResult) -> list[str]:
+    return list(dict.fromkeys(run.case.series for run in result.runs))
+
+
+def _color(index: int) -> str:
+    return COLORS[index % len(COLORS)]
 
 
 def _style(axis: Axes, title: str, metric: str, value_axis: Axis) -> None:
-    axis.set_title(title, fontweight="bold")
+    axis.set_title(title, pad=8)
     axis.grid(alpha=0.3)
+    axis.set_axisbelow(True)
+    value_axis.set_major_locator(MaxNLocator(5))
 
-    if not metric.endswith("per_state"):
-        value_axis.set_major_formatter(PercentFormatter(1.0))
-
-
-def _format(metric: str, value: float) -> str:
-    if np.isnan(value):
-        return "—"
-
-    return f"{value:.3f}" if metric.endswith("per_state") else f"{value:.2%}"
+    if metric not in PER_STATE:
+        top = value_axis.get_view_interval()[1]
+        value_axis.set_major_formatter(
+            PercentFormatter(1.0, decimals=0 if top >= 0.05 else None)
+        )
 
 
 def _limits(values: list[float]) -> tuple[float, float]:

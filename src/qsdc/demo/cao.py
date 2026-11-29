@@ -20,8 +20,8 @@ from math import e, log10, sqrt
 
 from pydantic import ValidationError
 
-from qsdc.common.coding.bits import bits_to_bytes, bytes_to_bits, hamming_distance
-from qsdc.common.transmission import SecurityTest, Transmission
+from qsdc.common.coding.bits import bytes_to_bits, hamming_distance
+from qsdc.common.transmission import Transmission
 from qsdc.protocols.cao.config import (
     NOISES,
     SYNDROME_FRACTIONS,
@@ -33,7 +33,18 @@ from qsdc.protocols.cao.simulator.checks import Check
 from qsdc.protocols.cao.simulator.mapping import interval_code, restore_block
 from qsdc.protocols.cao.simulator.protocol import Attempt, Run, Simulator
 
-from .console import header, interval, step, table
+from .console import (
+    Sends,
+    given,
+    group_by_block,
+    header,
+    interval,
+    most_eventful,
+    show_recovered,
+    show_test,
+    step,
+    table,
+)
 
 
 def main() -> None:
@@ -82,7 +93,7 @@ def main() -> None:
         "check_pairs",
         "max_attempts",
     )
-    update = {f: getattr(args, f) for f in fields if getattr(args, f) is not None}
+    update = given(args, fields)
 
     if args.no_reconciliation:
         update["reconciliation"] = None
@@ -109,28 +120,13 @@ def main() -> None:
     )
     show_sends(blocks)
 
-    number = args.block if args.block is not None else most_eventful(blocks)
+    number = args.block
+    if number is None:
+        number = most_eventful(blocks, wrong_boxes)
     for attempt, run in blocks[number]:
         show_run(attempt, run, number, config, args.rows)
 
     show_result(args.message, payload, transmission)
-
-
-def group_by_block(transmission: Transmission) -> list[list[tuple[Attempt, Run]]]:
-    blocks: dict[int, list[tuple[Attempt, Run]]] = {}
-    for attempt in transmission.attempts:
-        for run in attempt.runs:
-            blocks.setdefault(run.block.offset, []).append((attempt, run))
-
-    return list(blocks.values())
-
-
-def most_eventful(blocks: list[list[tuple[Attempt, Run]]]) -> int:
-    def score(sends: list[tuple[Attempt, Run]]) -> tuple[int, int]:
-        _, run = sends[-1]
-        return len(sends), wrong_boxes(run)
-
-    return max(range(len(blocks)), key=lambda number: score(blocks[number]))
 
 
 def wrong_boxes(run: Run) -> int:
@@ -187,7 +183,7 @@ def show_settings(config: SimulatorConfig, noise: str) -> None:
     )
 
 
-def show_sends(blocks: list[list[tuple[Attempt, Run]]]) -> None:
+def show_sends(blocks: list[Sends]) -> None:
     header("Sends")
 
     rows = []
@@ -232,10 +228,22 @@ def outcome(attempt: Attempt, run: Run) -> str:
 def show_run(
     attempt: Attempt, run: Run, number: int, config: SimulatorConfig, rows: int
 ) -> None:
-    block = run.block
-    code = interval_code(config)
     header(f"Block {number}, attempt {attempt.number + 1}")
 
+    show_tests(attempt, rows)
+    if not attempt.accepted:
+        print("-> attempt terminated")
+        return
+
+    show_mapping(run, config, rows)
+    show_modulation(run, rows)
+    show_measurement(run, rows)
+    show_postprocessing(run, config, rows)
+
+    print(f"-> {outcome(attempt, run)}")
+
+
+def show_tests(attempt: Attempt, rows: int) -> None:
     step("1. Alice prepares EPR pairs (Eqs. 1-4) and sends S2 of each to Bob")
     print(
         f"{attempt.pairs} pairs in the attempt: {len(attempt.channel)} for each "
@@ -251,13 +259,13 @@ def show_run(
         show_checks(attempt.authentication, rows)
         show_test("Authentication", attempt.security_tests[1])
 
-    if not attempt.accepted:
-        print("-> attempt terminated")
-        return
 
-    signals = run.signals
+def show_mapping(run: Run, config: SimulatorConfig, rows: int) -> None:
+    block, signals = run.block, run.signals
+    code = interval_code(config)
+    payloads = sent_payload(run)
+
     step("4. Gaussian mapping")
-    payloads = "".join(s.box.payload for s in signals)
     print(f"Message bits            {shortened(block.bits)}")
     if block.payload is not None:
         print(
@@ -285,12 +293,20 @@ def show_run(
     )
     more(signals, rows)
 
+
+def show_modulation(run: Run, rows: int) -> None:
+    signals = run.signals
+
     step("5. Alice displaces X of S1 by G1' and P by G2, sends S_info to Bob")
     table(
         ("j", "Mapped", "G1'", "G2"),
         [(s.index, s.box.bits, f"{s.g1:+.4f}", f"{s.g2:+.4f}") for s in signals[:rows]],
     )
     more(signals, rows)
+
+
+def show_measurement(run: Run, rows: int) -> None:
+    signals = run.signals
 
     step("6. Bob measures S_info jointly with S2 (Eq. 6)")
     table(
@@ -302,8 +318,15 @@ def show_run(
     )
     more(signals, rows)
 
-    step("7. Postprocessing")
 
+def show_postprocessing(run: Run, config: SimulatorConfig, rows: int) -> None:
+    step("7. Postprocessing")
+    show_estimate(run, config)
+    show_reconciliation(run, config, rows)
+    show_release(run)
+
+
+def show_estimate(run: Run, config: SimulatorConfig) -> None:
     n = config.noise
     expected = sqrt(n.bob_detector.efficiency * n.channel.transmittance / 2)
     print("(i) Parameter estimation: Alice reveals G2, Bob fits P_m = t G2 + noise")
@@ -312,8 +335,12 @@ def show_run(
         f"noise variance {run.estimate.noise_variance:.4f} SNU"
     )
 
-    reconciled = run.reconciled
+
+def show_reconciliation(run: Run, config: SimulatorConfig, rows: int) -> None:
+    signals, reconciled = run.signals, run.reconciled
     reconciling = run.syndrome is not None
+    payloads = sent_payload(run)
+
     if reconciling:
         print(
             f"(ii) Reconciliation: Alice sends a {len(run.syndrome)}-bit LDPC "
@@ -348,10 +375,9 @@ def show_run(
     table(headers, table_rows)
     more(signals, rows)
 
-    raw = "".join(s.decoded_payload for s in signals)
     print(
         f"Wrong payload bits before reconciliation: "
-        f"{hamming_distance(raw, payloads)} / {len(payloads)}"
+        f"{hamming_distance(received_payload(run), payloads)} / {len(payloads)}"
     )
 
     if reconciling:
@@ -363,19 +389,31 @@ def show_run(
                 f"{hamming_distance(reconciled, payloads)}"
             )
 
-    if run.decoded_bits is not None and reconciled is not None:
+
+def show_release(run: Run) -> None:
+    if run.decoded_bits is None:
+        return
+
+    if run.reconciled is not None:
         print(
-            f"(iii) Privacy amplification: hash of {shortened(reconciled, 24)} -> "
+            f"(iii) Privacy amplification: hash of {shortened(run.reconciled, 24)} -> "
             f"{shortened(run.decoded_bits, 24)}"
         )
-    elif run.decoded_bits is not None:
+    else:
+        raw = received_payload(run)
         print(
             f"(iii) Inverse mapping: {shortened(raw, 24)} -> "
             f"{shortened(restore_block(raw), 24)} -> "
             f"{shortened(run.decoded_bits, 24)}"
         )
 
-    print(f"-> {outcome(attempt, run)}")
+
+def sent_payload(run: Run) -> str:
+    return "".join(signal.box.payload for signal in run.signals)
+
+
+def received_payload(run: Run) -> str:
+    return "".join(signal.decoded_payload for signal in run.signals)
 
 
 def show_checks(checks: tuple[Check, ...], rows: int) -> None:
@@ -396,15 +434,6 @@ def show_checks(checks: tuple[Check, ...], rows: int) -> None:
     print(f"{failures(checks)} above {EPR_BOUND:g}")
 
 
-def show_test(name: str, test: SecurityTest) -> None:
-    print(
-        f"{name} over all blocks of the attempt: {test.failed} of {test.checks} "
-        f"failed, rate {test.failure_rate:.3f} vs threshold {test.threshold:.3f} "
-        f"(honest {test.expected_failure_rate:.3f}) -> "
-        + ("passed" if test.passed else "failed")
-    )
-
-
 def show_result(text: str, payload: str, transmission: Transmission) -> None:
     header("Result")
     runs = transmission.runs
@@ -423,17 +452,7 @@ def show_result(text: str, payload: str, transmission: Transmission) -> None:
     if revealed:
         print(f"Syndrome bits revealed: {revealed}")
 
-    recovered = transmission.recovered_bits
-    if recovered is None:
-        missing = sum(a.decoded_bits is None for a in finals)
-        print(f"No message released: {missing} block(s) failed every send.")
-        return
-
-    received = bits_to_bytes(recovered).decode(errors="replace")
-    print(
-        f"Released bit errors: {hamming_distance(recovered, payload)} / {len(payload)}"
-    )
-    print(f"Recovered: {received!r} ({'exact' if received == text else 'corrupted'})")
+    show_recovered(text, payload, transmission)
 
 
 def more(items: tuple | list, rows: int) -> None:

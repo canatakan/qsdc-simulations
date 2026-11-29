@@ -89,7 +89,6 @@ class LdpcCode:
 
     @staticmethod
     def log_ratio(zero: float, one: float) -> float:
-        # The decoder's confidence in a bit from its probabilities of 0 and 1.
         if zero <= 0 and one <= 0:
             return 0.0
 
@@ -157,8 +156,7 @@ class LdpcCode:
         return np.minimum(others, MAX_CONFIDENCE)
 
     def _per_check(self, operation: np.ufunc, values: np.ndarray) -> np.ndarray:
-        # Combine the values on each check's edges, then hand the result back to
-        # every edge of that check.
+        # The edges of each check are contiguous, so reduceat combines them.
         per_check = operation.reduceat(values, self._row_start)
         return per_check[self._edge_check]
 

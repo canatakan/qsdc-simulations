@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import nan, sqrt
 from statistics import fmean
 from time import perf_counter
@@ -33,8 +33,22 @@ class Case:
     label: str | None = None
     at: tuple[float, ...] = ()
 
+    def repetition(self, number: int) -> Case:
+        if number == 0:
+            return self
+
+        return replace(
+            self,
+            simulator=_reseed(self.simulator, number),
+            workload=_reseed(self.workload, number),
+        )
+
 
 LAYOUTS = ("comparison", "sweep", "heatmap")
+
+
+def study_title(name: str) -> str:
+    return name.replace("_", " ").capitalize().replace("Ldpc", "LDPC")
 
 
 @dataclass(frozen=True)
@@ -50,7 +64,7 @@ class Benchmark:
 
     @property
     def title(self) -> str:
-        return self.name.replace("_", " ").capitalize().replace("Ldpc", "LDPC")
+        return study_title(self.name)
 
 
 @dataclass(frozen=True)
@@ -91,34 +105,32 @@ class BenchmarkResult:
     seconds: float
 
 
-def reseed(config: Config, repetition: int) -> Config:
-    seed = derive_seed(config.seed, "repetition", repetition)
-    return config.model_copy(update={"seed": seed})
+def run_case(suite: Suite, case: Case, payload: str) -> RunMetrics:
+    started = perf_counter()
+    transmission = suite.simulate(case.simulator, payload)
+    return suite.measure(case.simulator, transmission, perf_counter() - started)
 
 
 def run_benchmark(benchmark: Benchmark, repetitions: int = 1) -> BenchmarkResult:
-    suite = benchmark.suite
     started = perf_counter()
     payloads: dict[Workload, str] = {}
 
     runs = []
     for case in benchmark.cases:
         samples = []
-        for repetition in range(repetitions):
-            simulator, workload = case.simulator, case.workload
-            if repetition:
-                simulator = reseed(simulator, repetition)
-                workload = reseed(workload, repetition)
-
+        for number in range(repetitions):
+            repetition = case.repetition(number)
+            workload = repetition.workload
             if workload not in payloads:
                 payloads[workload] = workload.payload()
 
-            case_started = perf_counter()
-            transmission = suite.simulate(simulator, payloads[workload])
-            samples.append(
-                suite.measure(simulator, transmission, perf_counter() - case_started)
-            )
+            samples.append(run_case(benchmark.suite, repetition, payloads[workload]))
 
         runs.append(RunResult(case, RunMetrics.pool(samples), tuple(samples)))
 
     return BenchmarkResult(benchmark, tuple(runs), perf_counter() - started)
+
+
+def _reseed(config: Config, repetition: int) -> Config:
+    seed = derive_seed(config.seed, "repetition", repetition)
+    return config.model_copy(update={"seed": seed})

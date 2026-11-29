@@ -34,9 +34,7 @@ class Backend(ABC):
 
     @abstractmethod
     def check_sigma(self) -> float:
-        # The standard deviation of X_m = (x_A - x_B)/sqrt2 at a check position
-        # for an honest pair. Its mean is 0, and P_m = (p_A + p_B)/sqrt2 has the
-        # same spread.
+        # The honest spread of X_m = (x_A - x_B)/sqrt2 and P_m = (p_A + p_B)/sqrt2.
         ...
 
     @abstractmethod
@@ -46,8 +44,7 @@ class Backend(ABC):
 
 
 class AnalyticBackend(Backend):
-    # The paper's formulas on a noiseless channel. The measurements are the
-    # mean values, so nothing is sampled.
+    # The paper's formulas without noise; measurements return their means.
 
     def prepare_pair(self) -> tuple[float, float]:
         # Eqs. 1-4: beam 1 is squeezed in x and beam 2 in p, and the 50:50 beam
@@ -95,8 +92,6 @@ class StrawberryFieldsBackend(Backend):
         return alice, bob
 
     def check_sigma(self) -> float:
-        # A heterodyne splits each beam with a vacuum, which halves the variance
-        # plus one vacuum and the covariance alone.
         noise = self.noise
         alice_x, bob_x = 1, 0
         covariance = Engine("gaussian").run(self._check_program()).state.cov()

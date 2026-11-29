@@ -1,7 +1,7 @@
 simulator: optimized
 noise: [lab]
 
-# Groups the report index files the studies under, in display order.
+# Sections of the report index
 groups:
   reference: {title: Reference}
   signal: {title: Signal parameters}
@@ -27,7 +27,7 @@ studies:
 
   noise_profiles:
     group: reference
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - {}
 
@@ -81,7 +81,7 @@ studies:
 
   optimization_comparison:
     group: optimizations
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - {label: Default, simulator: baseline}
       - {label: + Aligned measurement, simulator: aligned}
@@ -92,24 +92,24 @@ studies:
       - label:
           default: LDPC
           metro_10km: LDPC (large blocks)
-          record_27km: LDPC (large blocks)
+          metro_27km: LDPC (large blocks)
         simulator:
           default: ldpc
           metro_10km: ldpc_large
-          record_27km: ldpc_large
+          metro_27km: ldpc_large
       - label:
           default: LDPC + retries
           metro_10km: LDPC (large blocks) + retries
-          record_27km: LDPC (large blocks) + retries
+          metro_27km: LDPC (large blocks) + retries
         simulator:
           default: ldpc
           metro_10km: ldpc_large
-          record_27km: ldpc_large
+          metro_27km: ldpc_large
         set: {max_attempts: 3}
 
   axis_comparison:
     group: optimizations
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - simulator: baseline
       - simulator: best_qp
@@ -117,7 +117,7 @@ studies:
 
   interval_comparison:
     group: optimizations
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - set: {intervals: default}
       - set: {intervals: gray}
@@ -125,7 +125,7 @@ studies:
 
   error_correction_comparison:
     group: optimizations
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - label: None
         set: {error_correction: none}
@@ -140,25 +140,25 @@ studies:
       - label:
           default: LDPC
           metro_10km: LDPC (large blocks)
-          record_27km: LDPC (large blocks)
+          metro_27km: LDPC (large blocks)
         simulator:
           default: ldpc
           metro_10km: ldpc_large
-          record_27km: ldpc_large
+          metro_27km: ldpc_large
       - label:
           default: LDPC + retries
           metro_10km: LDPC (large blocks) + retries
-          record_27km: LDPC (large blocks) + retries
+          metro_27km: LDPC (large blocks) + retries
         simulator:
           default: ldpc
           metro_10km: ldpc_large
-          record_27km: ldpc_large
+          metro_27km: ldpc_large
         set: {max_attempts: 3}
 
   ldpc_configuration:
     group: optimizations
     simulator: ldpc
-    noise: [record_27km]
+    noise: [metro_27km]
     set: {max_attempts: 1, ldpc.column_weight: 3, ldpc.seed: 0}
     cases:
       - {label: "96 + 96, 100 iterations", set: {ldpc.data_bits: 96, ldpc.parity_bits: 96, ldpc.max_iterations: 100}}

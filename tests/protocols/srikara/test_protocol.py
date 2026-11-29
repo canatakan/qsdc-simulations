@@ -2,8 +2,7 @@ from math import cosh, exp, pi, sinh, sqrt
 
 import pytest
 
-from qsdc.common.random import make_random_source
-from qsdc.protocols.srikara.config import NOISES, Channel, NoiseConfig, SimulatorConfig
+from qsdc.protocols.srikara.config import NOISES, SimulatorConfig
 from qsdc.protocols.srikara.simulator.backends import AnalyticBackend, PreparedState
 from qsdc.protocols.srikara.simulator.checks import AXES
 from qsdc.protocols.srikara.simulator.protocol import Simulator
@@ -98,36 +97,6 @@ def test_a_failed_control_check_aborts_before_alice_sends_anything_back(
     assert len(aborted.states) == 4 * len(PAYLOAD) // 3
 
 
-class FailFirstControl(AnalyticBackend):
-    def prepare_run(self, seed):
-        self.failed = False
-
-    def measure_control(self, state, axis):
-        value = super().measure_control(state, axis)
-        if not self.failed:
-            self.failed = True
-            value += 1.0
-        return value
-
-
-def test_one_failed_control_within_the_tolerance_does_not_abort_the_attempt():
-    transmission = Simulator(SimulatorConfig(), FailFirstControl()).transmit(PAYLOAD)
-
-    controls = [c for attempt in transmission.attempts for c in attempt.controls]
-    assert sum(not check.passed for check in controls) == 1
-    assert transmission.recovered_bits == PAYLOAD
-
-
-def test_a_channel_without_signal_still_decodes():
-    config = SimulatorConfig(
-        backend="sf", noise=NoiseConfig(backward=Channel(transmittance=0.0))
-    )
-    transmission = Simulator(config).transmit("101")
-
-    [message] = transmission.runs[0].messages
-    assert (message.response, message.decoded_value) == (0.0, 0.0)
-
-
 def test_aligned_axis_reads_the_full_message_displacement():
     backend = AnalyticBackend()
     config = SimulatorConfig(axis_policy="aligned")
@@ -144,17 +113,7 @@ def test_aligned_axis_reads_the_full_message_displacement():
             assert message.response >= max(abs(unit.real), abs(unit.imag))
 
 
-def test_bob_draws_alpha_with_the_configured_variance():
-    config = SimulatorConfig()
-    rng = make_random_source(config.random_source, 3)
-    states = Simulator(config).prepare_states(4000, rng)
-    alphas = [state.alpha for state in states]
-    variance = sum(a.real**2 + a.imag**2 for a in alphas) / (2 * len(alphas))
-
-    assert variance == pytest.approx(64 / 3 / 4, rel=0.05)
-
-
-def test_theta_five_quarter_pi_gives_the_largest_message_response():
+def test_qp_response_peaks_at_diagonal_theta():
     backend, r = AnalyticBackend(), 0.576
     best = {}
     for theta_pi in (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75):

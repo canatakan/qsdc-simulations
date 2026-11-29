@@ -92,7 +92,6 @@ class SFBeamSplitterQRNG(RandomSource):
             ops.BSgate(np.pi / 4, 0.0) | (q[0], q[1])
             ops.MeasureFock() | q
 
-        # Seed numpy for the Fock samples, and restore its state afterwards.
         numpy_state = np.random.get_state()
         if self.seed is not None:
             np.random.seed(

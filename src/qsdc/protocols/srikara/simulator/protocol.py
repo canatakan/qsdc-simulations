@@ -40,6 +40,7 @@ class Simulator(BaseSimulator[Block, Attempt]):
     code: IntervalCode
     checks: Checks
     receiver: Receiver
+    ldpc: LdpcCode | None
 
     def __init__(self, config: SimulatorConfig, backend: Backend | None = None):
         self.config = config
@@ -59,9 +60,6 @@ class Simulator(BaseSimulator[Block, Attempt]):
             )
 
     def encode(self, payload: str) -> list[Block]:
-        if self.ldpc is None:
-            return Block.encode(payload, self.config.error_correction)
-
         return Block.encode(
             payload, self.config.error_correction, CodingOptions(ldpc=self.ldpc)
         )
@@ -136,6 +134,7 @@ class Simulator(BaseSimulator[Block, Attempt]):
     def correct(self, run: Run) -> Run:
         received = [message.decoded_bits for message in run.messages]
 
+        confidences = None
         if self.ldpc is not None:
             confidences = [
                 confidence
@@ -143,16 +142,7 @@ class Simulator(BaseSimulator[Block, Attempt]):
                 for confidence in message.confidences(self.code)
             ]
 
-            bits = run.block.decode(
-                received,
-                self.config.error_correction,
-                CodingOptions(
-                    ldpc=self.ldpc,
-                    confidences=confidences,
-                    max_iterations=self.config.ldpc.max_iterations,
-                ),
-            )
-        else:
-            bits = run.block.decode(received, self.config.error_correction)
+        options = CodingOptions(self.ldpc, confidences, self.config.ldpc.max_iterations)
+        bits = run.block.decode(received, self.config.error_correction, options)
 
         return replace(run, decoded_bits=bits)
