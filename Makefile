@@ -2,7 +2,6 @@ env/create:
 	python -m venv .venv
 
 install:
-	python -m pip install -r requirements.txt
 	python -m pip install -e ".[dev]"
 
 test:
