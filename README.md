@@ -121,7 +121,7 @@ each baseline:
 | `clean` | 0.10 | 378 |
 | `lab` | 0.25 | 224 |
 | `metro_5km` | 0.40 | 70 |
-| `metro_10km`, `record_27km` | none | — |
+| `metro_10km`, `metro_27km` | none | — |
 
 `reconciliation=None` uses the paper's mapping instead. It releases a block
 only when every box passes its detection and parity bits.
@@ -175,7 +175,7 @@ one memory and one detector.
 | `lab` | 1 km | 0.002 SNU | η = 0.95, 0.01 SNU | 0.95 |
 | `metro_5km` | 5 km | 0.005 SNU | η = 0.85, 0.05 SNU | 0.9 |
 | `metro_10km` | 10 km | 0.01 SNU | η = 0.8, 0.1 SNU | 0.9 |
-| `record_27km` | 27.27 km, ultralow loss | 0.0015 SNU | η = 0.613, 0.122 SNU | 0.9 |
+| `metro_27km` | 27.27 km, ultralow loss | 0.0015 SNU | η = 0.613, 0.122 SNU | 0.9 |
 
 ### Studies
 

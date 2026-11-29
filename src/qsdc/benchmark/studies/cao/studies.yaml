@@ -10,7 +10,7 @@ groups:
 studies:
   noise_profiles:
     group: reference
-    noise: [clean, lab, metro_5km, metro_10km, record_27km]
+    noise: [clean, lab, metro_5km, metro_10km, metro_27km]
     cases:
       - {}
 
