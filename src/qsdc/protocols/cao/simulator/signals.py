@@ -69,7 +69,6 @@ class Receiver:
         measured: list[complex],
         estimate: Estimate,
     ) -> tuple[Signal, ...]:
-        # Bob divides X_m by his gain and reads the interval it falls in.
         signals = []
         for i, box in enumerate(boxes):
             value = measured[i].real / estimate.gain

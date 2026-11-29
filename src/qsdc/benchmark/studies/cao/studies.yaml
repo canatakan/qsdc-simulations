@@ -1,7 +1,7 @@
 simulator: reconciled
 noise: [clean]
 
-# Groups the report index files the studies under, in display order.
+# Sections of the report index, in display order.
 groups:
   reference: {title: Reference}
   postprocessing: {title: Postprocessing}

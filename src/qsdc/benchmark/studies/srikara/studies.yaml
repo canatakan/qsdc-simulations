@@ -1,7 +1,7 @@
 simulator: optimized
 noise: [lab]
 
-# Groups the report index files the studies under, in display order.
+# Sections of the report index
 groups:
   reference: {title: Reference}
   signal: {title: Signal parameters}
