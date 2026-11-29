@@ -2,13 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qsdc.common.coding.bits import hamming_distance
 from qsdc.common.transmission import Transmission
 from qsdc.protocols.srikara.config import NOISES, PRESETS, SimulatorConfig
 from qsdc.protocols.srikara.constants import INTERVAL_CODES
 from qsdc.protocols.srikara.simulator.protocol import Simulator
 
-from ...metrics import RunMetrics, count_blocks, count_symbols
+from ...metrics import RunMetrics, count_blocks, count_channel
 from ...suite import Suite
 
 BLOCK_BITS = {"parity": 2, "secded": 12}
@@ -29,21 +28,18 @@ class SrikaraSuite(Suite):
         self, config: SimulatorConfig, transmission: Transmission, seconds: float
     ) -> RunMetrics:
         attempts = transmission.attempts
-        messages = [m for run in transmission.runs for m in run.messages]
+        symbols = [
+            (m.sent_bits, m.decoded_bits)
+            for run in transmission.runs
+            for m in run.messages
+        ]
         checks = [c for attempt in attempts for c in attempt.controls + attempt.decoys]
-        symbols = [(m.sent_bits, m.decoded_bits) for m in messages]
 
         return RunMetrics(
             **count_blocks(transmission, coded=self.block_bits(config) is not None),
-            raw_bits=3 * len(messages),
-            raw_error_bits=sum(
-                hamming_distance(sent, decoded) for sent, decoded in symbols
-            ),
+            **count_channel(symbols, checks, 3),
             states=sum(len(attempt.states) for attempt in attempts),
-            checks=len(checks),
-            failed_checks=sum(not check.passed for check in checks),
             seconds=seconds,
-            symbol_counts=count_symbols(symbols, width=3),
         )
 
     def parameters(self, config: SimulatorConfig) -> dict[str, str]:

@@ -175,14 +175,22 @@ def count_blocks(transmission: Transmission, coded: bool) -> dict[str, int | Non
     }
 
 
-def count_symbols(symbols: Iterable[tuple[str, str]], width: int) -> tuple[int, ...]:
-    # How often each sent symbol of width bits was decoded as each symbol.
+def count_channel(
+    symbols: Sequence[tuple[str, str]], checks: Sequence, width: int
+) -> dict[str, object]:
+    # symbol_counts: how often each sent symbol of width bits was decoded as each.
     n = 2**width
     counts = [0] * (n * n)
     for sent, decoded in symbols:
         counts[n * int(sent, 2) + int(decoded, 2)] += 1
 
-    return tuple(counts)
+    return {
+        "raw_bits": sum(len(sent) for sent, _ in symbols),
+        "raw_error_bits": sum(hamming_distance(s, d) for s, d in symbols),
+        "checks": len(checks),
+        "failed_checks": sum(not check.passed for check in checks),
+        "symbol_counts": tuple(counts),
+    }
 
 
 def _total(values: Iterable[float | None]) -> float | None:
