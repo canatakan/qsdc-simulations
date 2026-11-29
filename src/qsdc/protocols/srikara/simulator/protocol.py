@@ -40,6 +40,7 @@ class Simulator(BaseSimulator[Block, Attempt]):
     code: IntervalCode
     checks: Checks
     receiver: Receiver
+    ldpc: LdpcCode | None
 
     def __init__(self, config: SimulatorConfig, backend: Backend | None = None):
         self.config = config

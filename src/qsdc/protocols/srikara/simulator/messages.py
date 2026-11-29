@@ -24,7 +24,7 @@ class Message:
     response: float
     decoded_value: float
     decoded_bits: str
-    noise_variance: float = 0.0
+    noise_variance: float
 
     @property
     def correct(self) -> bool:
