@@ -26,7 +26,7 @@ def test_repetitions_use_new_seeds_and_pool_their_counts():
     assert repeated.metrics == RunMetrics.pool(repeated.repetitions)
 
 
-def test_heatmap_report_has_one_figure_per_series(tmp_path):
+def test_heatmap_report_has_one_figure_per_quantity(tmp_path):
     workload = Workload(payload_bits=6)
     benchmark = Benchmark(
         SRIKARA,
@@ -47,8 +47,10 @@ def test_heatmap_report_has_one_figure_per_series(tmp_path):
     report = write_report(run_benchmark(benchmark), tmp_path)
 
     assert sorted(path.name for path in (report / "plots").iterdir()) == [
-        "heatmap_1.png",
-        "heatmap_2.png",
+        "bit_error_rate.png",
+        "check_failure_rate.png",
+        "delivered_fraction.png",
+        "information_per_state.png",
     ]
 
     runs = json.loads((report / "results.json").read_text())["runs"]
@@ -78,7 +80,7 @@ def test_cli_runs_a_study_into_a_browsable_report(tmp_path):
     with (results.parent / "runs.csv").open() as handle:
         assert len(list(csv.DictReader(handle))) == 9
 
-    assert (results.parent / "plots" / "comparison.png").is_file()
+    assert (results.parent / "plots" / "bit_error_rate.png").is_file()
     assert (
         "Squeezing r: U[0.115, 1.151]" in (results.parent / "report.html").read_text()
     )
@@ -96,7 +98,7 @@ def test_reports_can_be_rerendered_without_simulating(tmp_path):
     rerender(report / "results.json", SRIKARA)
 
     assert (report / "report.html").is_file()
-    assert (report / "plots" / "comparison.png").is_file()
+    assert (report / "plots" / "bit_error_rate.png").is_file()
 
 
 def test_parallel_studies_match_serial_results(tmp_path):

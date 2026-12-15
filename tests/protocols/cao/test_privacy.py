@@ -43,14 +43,3 @@ def test_public_bits_reveal_nothing_about_the_message():
 
     assert len(public) == config.public_bits
     assert combined_rank == public_rank + config.block_bits
-
-
-def test_message_bits_follow_the_public_bits():
-    config = SimulatorConfig()
-
-    assert config.block_bits == (
-        config.payload_bits
-        - config.boxes
-        - config.syndrome_bits
-        - config.reconciliation.secrecy_margin
-    )

@@ -50,7 +50,6 @@ class Postprocessor:
     def correct(
         self, boxes: Sequence[Box], values: Sequence[float], estimate: Estimate
     ) -> tuple[str, str | None]:
-        # Alice's syndrome corrects Bob's payload.
         bit_confidences = confidences(boxes, values, self.code, estimate)
         iterations = self.config.reconciliation.max_iterations
 

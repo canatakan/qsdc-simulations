@@ -60,14 +60,6 @@ class Backend(ABC):
 
 class AnalyticBackend(Backend):
     @staticmethod
-    def squeezed_displacement(
-        alpha: complex, squeeze_r: float, theta: float
-    ) -> complex:
-        """beta = alpha cosh r + e^{i theta} alpha* sinh r"""
-        conjugate_part = exp(1j * theta) * alpha.conjugate() * sinh(squeeze_r)
-        return alpha * cosh(squeeze_r) + conjugate_part
-
-    @staticmethod
     def unsqueezed_displacement(
         beta: complex, squeeze_r: float, theta: float
     ) -> complex:
@@ -125,7 +117,6 @@ class StrawberryFieldsBackend(Backend):
         )
 
     def message_response(self, state: PreparedState, axis: Quadrature) -> float:
-        # The response depends only on r and theta, so it is cached per pair.
         key = (state.squeeze_r, state.theta)
         if key not in self._responses:
             unit = PreparedState(state.index, 0j, state.squeeze_r, state.theta)
@@ -185,8 +176,6 @@ class StrawberryFieldsBackend(Backend):
 
 
 class SFAnalyticBackend(StrawberryFieldsBackend):
-    # Reads out the exact mean of each circuit
-
     @staticmethod
     def readout_variance(expectation: Expectation) -> float:
         return 0.0
@@ -196,8 +185,6 @@ class SFAnalyticBackend(StrawberryFieldsBackend):
 
 
 class SFSampledBackend(StrawberryFieldsBackend):
-    # Reads out a homodyne sample of each circuit
-
     def prepare_run(self, seed: int) -> None:
         np.random.seed(seed)
 

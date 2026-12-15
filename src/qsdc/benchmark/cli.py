@@ -5,9 +5,8 @@ import multiprocessing
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-from time import perf_counter
 
-from .benchmark import Benchmark, Workload, reseed, run_benchmark
+from .benchmark import Benchmark, Workload, run_benchmark, run_case
 from .report.report import load_result, rerender, write_index, write_report
 from .studies.cao.suite import CAO
 from .studies.catalog import Catalog
@@ -165,19 +164,11 @@ def reproduce_run(
     if not 1 <= args.repetition <= len(run.repetitions):
         parser.error(f"--repetition must be between 1 and {len(run.repetitions)}")
 
-    config, workload = run.case.simulator, run.case.workload
-    if args.repetition > 1:
-        config = reseed(config, args.repetition - 1)
-        workload = reseed(workload, args.repetition - 1)
-
-    print(
-        f"Case {args.case}, repetition {args.repetition}: {run.case.series}, {run.case.label or saved.benchmark.name}"
-    )
-    print(f"Simulation seed: {config.seed}, payload seed: {workload.seed}")
-    payload = workload.payload()
-    started = perf_counter()
-    transmission = suite.simulate(config, payload)
-    metrics = suite.measure(config, transmission, perf_counter() - started)
+    case = run.case.repetition(args.repetition - 1)
+    name = case.label or saved.benchmark.name
+    print(f"Case {args.case}, repetition {args.repetition}: {case.series}, {name}")
+    print(f"Simulation seed: {case.simulator.seed}, payload seed: {case.workload.seed}")
+    metrics = run_case(suite, case, case.workload.payload())
 
     expected = run.repetitions[args.repetition - 1].as_dict()
     differences = {

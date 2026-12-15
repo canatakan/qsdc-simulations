@@ -10,24 +10,46 @@ from time import time_ns
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from ..benchmark import Benchmark, BenchmarkResult, Case, RunResult, Workload
+from ..benchmark import (
+    Benchmark,
+    BenchmarkResult,
+    Case,
+    RunResult,
+    Workload,
+    study_title,
+)
 from ..metrics import RunMetrics
 from ..studies.catalog import Catalog
 from ..suite import Suite
-from .plots import write_plots
+from .format import duration, rate_text, series_name
+from .plots import QUANTITIES, write_plots
 
 TEMPLATES = Path(__file__).parent / "templates"
 
-TABLE_RATES = (
-    "bit_error_rate",
-    "raw_bit_error_rate",
-    "erasure_rate",
-    "delivered_fraction",
-    "delivered_bits_per_state",
-    "information_per_state",
+COLUMNS = (
+    ("Bits", "Raw BER", "raw_bit_error_rate"),
+    ("Bits", "BER", "bit_error_rate"),
+    ("Bits", "Erasures", "erasure_rate"),
+    ("Bits", "Delivered", "delivered_fraction"),
+    ("Blocks", "Block error rate", "block_error_rate"),
+    ("Blocks", "Rejected", "rejected_block_rate"),
+    ("Blocks", "Undetected", "undetected_block_rate"),
+    ("Blocks", "Goodput (bits / {use})", "goodput"),
+    ("Channel and checks", "Information (bits / {use})", "information_per_state"),
+    ("Channel and checks", "Failed checks", "check_failure_rate"),
+    ("Channel and checks", "Aborted attempts", "aborted_attempts"),
+    ("Run", "Blocks", "blocks"),
+    ("Run", "Bits / block", "block_bits"),
+    ("Run", "Retries", "retries"),
+    ("Run", "Time", "seconds"),
 )
-OVERVIEW_RATES = ("bit_error_rate", "delivered_fraction", "delivered_bits_per_state")
-
+COUNTS = ("aborted_attempts", "blocks", "block_bits", "retries", "seconds")
+CARDS = (
+    ("Bit error rate", "bit_error_rate", False),
+    ("Block error rate", "block_error_rate", False),
+    ("Payload delivered", "delivered_fraction", True),
+    ("Goodput (bits / {use})", "goodput", True),
+)
 OTHER = {"title": "Other"}
 _templates = Environment(
     loader=FileSystemLoader(TEMPLATES),
@@ -55,18 +77,22 @@ def parameters(suite: Suite, case: Case) -> dict[str, str]:
     }
 
 
-def run_labels(benchmark: Benchmark) -> list[str]:
-    # A run is labelled by the parameters that vary across the benchmark.
+def conditions(benchmark: Benchmark) -> list[str]:
     values = [parameters(benchmark.suite, case) for case in benchmark.cases]
     varying = [key for key in values[0] if len({value[key] for value in values}) > 1]
     if len({case.series for case in benchmark.cases}) > 1:
         varying = [key for key in varying if key != "Noise"]
 
     return [
-        case.label
-        or ", ".join(f"{key}: {value[key]}" for key in varying)
-        or case.series
+        case.label or ", ".join(f"{key}: {value[key]}" for key in varying)
         for case, value in zip(benchmark.cases, values)
+    ]
+
+
+def run_labels(benchmark: Benchmark) -> list[str]:
+    return [
+        condition or case.series
+        for condition, case in zip(conditions(benchmark), benchmark.cases)
     ]
 
 
@@ -108,20 +134,21 @@ def load_result(results: Path, suite: Suite) -> BenchmarkResult:
 
 
 def _write(result: BenchmarkResult, directory: Path) -> None:
-    benchmark = result.benchmark
-    suite = benchmark.suite
-    labels = run_labels(benchmark)
-
     (directory / "plots").mkdir(parents=True)
-    plots = write_plots(result, labels, directory / "plots")
+    rows = [row for row, _ in _rows(result.benchmark)]
+    plots = write_plots(result, rows, directory / "plots")
 
-    summary = {
-        "runs": len(result.runs),
-        "repetitions": len(result.runs[0].repetitions),
-        "states": sum(run.metrics.states for run in result.runs),
-        "simulation_seconds": sum(run.metrics.seconds for run in result.runs),
-    }
+    document = _document(result)
+    (directory / "results.json").write_text(json.dumps(document, indent=2) + "\n")
+    _write_csv(document["runs"], result.benchmark.axes, directory / "runs.csv")
 
+    shutil.copy(TEMPLATES / "style.css", directory / "style.css")
+    html = _html(result, document["summary"], plots)
+    (directory / "report.html").write_text(html)
+
+
+def _document(result: BenchmarkResult) -> dict[str, object]:
+    benchmark = result.benchmark
     runs = [
         {
             "id": position,
@@ -136,87 +163,84 @@ def _write(result: BenchmarkResult, directory: Path) -> None:
         for position, run in enumerate(result.runs, start=1)
     ]
 
-    document = {
+    return {
         "benchmark": {
             "name": benchmark.name,
             "layout": benchmark.layout,
             "axes": list(benchmark.axes),
         },
-        "summary": summary,
+        "summary": {
+            "runs": len(result.runs),
+            "repetitions": len(result.runs[0].repetitions),
+            "states": sum(run.metrics.states for run in result.runs),
+            "simulation_seconds": sum(run.metrics.seconds for run in result.runs),
+        },
         "runs": runs,
     }
 
-    (directory / "results.json").write_text(json.dumps(document, indent=2) + "\n")
 
-    rows = [_csv_row(run, benchmark.axes) for run in runs]
-    with (directory / "runs.csv").open("w", newline="") as handle:
-        writer = csv.DictWriter(
-            handle, fieldnames=list(dict.fromkeys(key for row in rows for key in row))
-        )
+def _write_csv(runs: list[dict], axes: tuple[str, ...], path: Path) -> None:
+    rows = [_csv_row(run, axes) for run in runs]
+    columns = list(dict.fromkeys(key for row in rows for key in row))
+    with path.open("w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
 
-    values = [parameters(suite, case) for case in benchmark.cases]
-    shared = {
+
+def _html(result: BenchmarkResult, summary: dict, plots: dict[str, str]) -> str:
+    benchmark = result.benchmark
+    suite = benchmark.suite
+    runs = result.runs
+
+    columns = [
+        (group, header.format(use=suite.channel_use), metric)
+        for group, header, metric in COLUMNS
+        if metric in COUNTS or _measured(runs, metric)
+    ]
+    first = {next(h for g, h, _ in columns if g == group) for group, _, _ in columns}
+
+    cases = [
+        {"id": position, "condition": label, "series": series_name(run.case.series)}
+        for position, (run, label) in enumerate(
+            zip(runs, run_labels(benchmark)), start=1
+        )
+    ]
+
+    return _templates.get_template("report.html").render(
+        title=benchmark.title,
+        summary=summary,
+        payload_bits=benchmark.cases[0].workload.payload_bits,
+        cards=[
+            {"name": name.format(use=suite.channel_use), **card}
+            for name, rate, higher in CARDS
+            if (card := _card(result, rate, higher))
+        ],
+        quantities=_quantities(result, plots),
+        symbol=suite.symbol,
+        groups=Counter(group for group, _, _ in columns),
+        headers=[
+            {"name": header, "first": header in first} for _, header, _ in columns
+        ],
+        shared=_shared_parameters(benchmark),
+        show_series=len({case.series for case in benchmark.cases}) > 1,
+        table=[
+            {**case, "cells": [_column(suite, run, metric) for _, _, metric in columns]}
+            for case, run in zip(cases, runs)
+        ],
+        matrices=[
+            {**case, **_symbol_matrix(suite, run)} for case, run in zip(cases, runs)
+        ],
+    )
+
+
+def _shared_parameters(benchmark: Benchmark) -> dict[str, str]:
+    values = [parameters(benchmark.suite, case) for case in benchmark.cases]
+    return {
         key: value
         for key, value in values[0].items()
         if all(other[key] == value for other in values)
     }
-
-    series = len({case.series for case in benchmark.cases}) > 1
-    coded = suite.name != "srikara" or any(
-        case.simulator.error_correction != "none" for case in benchmark.cases
-    )
-
-    table = [
-        {
-            "id": position,
-            "condition": label,
-            "series": run.case.series,
-            "cells": [
-                *(_rate(run, rate) for rate in TABLE_RATES),
-                _cell(run.metrics.blocks),
-                _cell(run.metrics.retries),
-                _rate(run, "check_failure_rate"),
-                _cell(run.metrics.aborted_attempts),
-                *(
-                    [
-                        _rate(run, "coding_rejection_rate"),
-                        _cell(run.metrics.uncorrectable),
-                    ]
-                    if coded
-                    else []
-                ),
-                _cell(_seconds(run.metrics.seconds)),
-            ],
-        }
-        for position, (run, label) in enumerate(zip(result.runs, labels), start=1)
-    ]
-
-    matrices = [
-        {"id": position, "condition": label, **_symbol_matrix(suite, run)}
-        for position, (run, label) in enumerate(zip(result.runs, labels), start=1)
-    ]
-
-    shutil.copy(TEMPLATES / "style.css", directory / "style.css")
-    html = _templates.get_template(f"{suite.name}/report.html").render(
-        title=benchmark.title,
-        layout=benchmark.layout,
-        summary=summary,
-        overview={rate: _span(result.runs, rate) for rate in OVERVIEW_RATES},
-        seconds=_seconds(summary["simulation_seconds"]),
-        per_repetition=_seconds(
-            summary["simulation_seconds"] / (summary["runs"] * summary["repetitions"])
-        ),
-        coded=coded,
-        plots=plots,
-        shared=shared,
-        show_series=series,
-        table=table,
-        matrices=matrices,
-    )
-
-    (directory / "report.html").write_text(html)
 
 
 def write_index(root: Path, suite: Suite) -> Path:
@@ -240,13 +264,13 @@ def write_index(root: Path, suite: Suite) -> Path:
 
         groups[group]["rows"].append(
             {
-                "name": name.replace("_", " ").capitalize().replace("Ldpc", "LDPC"),
+                "name": study_title(name),
                 "layout": document["benchmark"]["layout"],
                 "href": report.relative_to(root).as_posix(),
                 "executions": executions[name],
                 "runs": summary["runs"],
                 "repetitions": summary["repetitions"],
-                "seconds": _seconds(summary["simulation_seconds"]),
+                "seconds": duration(summary["simulation_seconds"]),
             }
         )
 
@@ -261,6 +285,71 @@ def write_index(root: Path, suite: Suite) -> Path:
     )
 
     return index
+
+
+def _quantities(
+    result: BenchmarkResult, plots: dict[str, str]
+) -> list[dict[str, object]]:
+    use = result.benchmark.suite.channel_use
+    return [
+        {
+            "id": metric,
+            "name": name.format(use=use),
+            "plot": plots[metric],
+            "tables": _tables(result, metric),
+        }
+        for metric, name in QUANTITIES
+        if metric in plots
+    ]
+
+
+def _tables(result: BenchmarkResult, metric: str) -> list[dict[str, object]]:
+    benchmark = result.benchmark
+    axes = benchmark.axes
+    runs = result.runs
+    if len(axes) == 2:
+        keys = [
+            (run.case.series, f"{run.case.at[1]:g}", f"{run.case.at[0]:g}")
+            for run in runs
+        ]
+        corner = f"{axes[1]} ↓ {axes[0]} →"
+    elif axes:
+        keys = [("", f"{run.case.at[0]:g}", run.case.series) for run in runs]
+        corner = axes[0]
+    else:
+        keys = [("", row, case.series) for row, case in _rows(benchmark)]
+        corner = "Condition"
+
+    cells = {
+        key: run
+        for key, run in zip(keys, runs)
+        if getattr(run.metrics, metric) is not None
+    }
+    tables = []
+    for group in dict.fromkeys(group for group, _, _ in keys):
+        rows = list(dict.fromkeys(row for g, row, _ in cells if g == group))
+        columns = list(dict.fromkeys(column for g, _, column in keys if g == group))
+        tables.append(
+            {
+                "title": series_name(group) if group else None,
+                "corner": corner,
+                "columns": [series_name(column) for column in columns],
+                "rows": [
+                    {
+                        "label": row,
+                        "cells": [
+                            _rate(cells[group, row, column], metric)
+                            if (group, row, column) in cells
+                            else _cell("—")
+                            for column in columns
+                        ],
+                    }
+                    for row in rows
+                ],
+            }
+        )
+
+    return tables
 
 
 def _symbol_matrix(suite: Suite, run: RunResult) -> dict[str, object]:
@@ -318,44 +407,82 @@ def _cell(value: object, interval: str | None = None) -> dict[str, object]:
     return {"value": value, "interval": interval}
 
 
+def _column(suite: Suite, run: RunResult, metric: str) -> dict[str, object]:
+    if metric == "seconds":
+        return _cell(duration(run.metrics.seconds))
+    if metric == "block_bits":
+        return _cell(suite.block_bits(run.case.simulator) or "—")
+    if metric in COUNTS:
+        return _cell(getattr(run.metrics, metric))
+
+    return _rate(run, metric)
+
+
 def _rate(run: RunResult, rate: str) -> dict[str, object]:
     value = getattr(run.metrics, rate)
     if value is None:
         return _cell("—")
 
-    text = "{:.4f}" if rate.endswith("per_state") else "{:.2%}"
     interval = run.interval(rate)
-    if math.isnan(interval):
-        return _cell(text.format(value))
+    if math.isnan(interval) or interval == 0:
+        return _cell(rate_text(rate, value, 4))
 
-    return _cell(text.format(value), text.format(interval))
+    return _cell(rate_text(rate, value, 4), rate_text(rate, interval, 4))
 
 
-def _span(runs: tuple[RunResult, ...], rate: str) -> str:
-    values = sorted(
-        value
-        for value in (getattr(run.metrics, rate) for run in runs)
-        if value is not None
+def _measured(runs: tuple[RunResult, ...], rate: str) -> bool:
+    return any(getattr(run.metrics, rate) is not None for run in runs)
+
+
+def _card(result: BenchmarkResult, rate: str, higher: bool) -> dict[str, str]:
+    benchmark = result.benchmark
+    series = benchmark.cases[0].series
+    cases = [
+        (getattr(run.metrics, rate), label)
+        for run, label in zip(result.runs, run_labels(benchmark))
+        if run.case.series == series and getattr(run.metrics, rate) is not None
+    ]
+    if not cases:
+        return {}
+
+    first = cases[0]
+    best = max(
+        enumerate(cases),
+        key=lambda item: (item[1][0] if higher else -item[1][0], item[0]),
+    )[1]
+    where = (
+        f", {series_name(series)}"
+        if any(case.series != series for case in benchmark.cases)
+        else ""
     )
-    if not values:
-        return "—"
+    if best is first:
+        return {
+            "first": "",
+            "best": rate_text(rate, first[0], 4),
+            "cases": first[1] + where,
+        }
 
-    low, high = values[0], values[-1]
-    if rate.endswith("per_state"):
-        return f"{low:.4f}" if low == high else f"{low:.3f} – {high:.3f}"
+    return {
+        "first": rate_text(rate, first[0], 4),
+        "best": rate_text(rate, best[0], 4),
+        "cases": f"{first[1]} → {best[1]}{where}",
+    }
 
-    return f"{low:.2%}" if low == high else f"{100 * low:.2f} – {high:.2%}"
 
+def _rows(benchmark: Benchmark) -> list[tuple[str, RunResult]]:
+    # A comparison runs the same cases under every baseline, so the n-th case of
+    # each baseline shares a row, named as most baselines name it.
+    names = conditions(benchmark)
+    positions: Counter[str] = Counter()
+    named: dict[int, list[str]] = {}
+    keys = []
+    for name, case in zip(names, benchmark.cases):
+        position = positions[case.series]
+        positions[case.series] += 1
+        named.setdefault(position, []).append(name)
+        keys.append(position)
 
-def _seconds(seconds: float) -> str:
-    if seconds < 1:
-        return f"{seconds * 1000:.1f} ms"
-    if seconds < 60:
-        return f"{seconds:.2f} s"
-
-    minutes, seconds = divmod(round(seconds), 60)
-    if minutes < 60:
-        return f"{minutes} min {seconds:02d} s"
-
-    hours, minutes = divmod(minutes, 60)
-    return f"{hours} h {minutes:02d} min"
+    labels = {
+        position: Counter(row).most_common(1)[0][0] for position, row in named.items()
+    }
+    return [(labels[key], case) for key, case in zip(keys, benchmark.cases)]

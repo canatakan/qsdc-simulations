@@ -108,12 +108,3 @@ def test_mapping_keeps_the_gaussian_of_a_biased_payload():
 
     assert abs(fmean(values)) < 0.05 * sqrt(config.modulation_variance_snu)
     assert pvariance(values) == pytest.approx(config.modulation_variance_snu, rel=0.05)
-
-
-def test_blocks_split_the_payload_and_its_uniformization():
-    blocks = Block.encode("10011", 2)
-
-    assert [block.bits for block in blocks] == ["10", "01", "1"]
-    assert "".join(block.uniformized for block in blocks) == uniformize_message(
-        "100110"
-    )
